@@ -1,3 +1,4 @@
+import { parseMenu } from "../utils/shell-menu.js";
 import { parseArgs } from "node:util";
 import { SSHConfig, SshConnectionConfigMap, ParsedArgs, McpTransport } from "../models/types.js";
 import fs from "fs";
@@ -624,6 +625,7 @@ export class CommandLineParser {
       transportMode:
         this.parseTransportMode(config.transportMode) ||
         this.DEFAULT_TRANSPORT_MODE,
+      shellMenu: parseMenu(config.shellMenu, config.transportMode),
       shellReadyTimeoutMs:
         this.parseTimeout(
           config.shellReadyTimeoutMs,

@@ -25,6 +25,7 @@ export interface SSHConfig {
   allowedLocalPaths?: string[]; // Allowed local paths for upload/download
   allowedRemotePaths?: string[]; // Allowed remote paths for SFTP upload/download (POSIX or Windows drive-absolute)
   transportMode?: "exec" | "shell"; // SSH transport mode, default: exec
+  shellMenu?: import("../utils/shell-menu.js").MenuStep[];
   shellReadyTimeoutMs?: number; // Shell readiness probe timeout, default: 10000ms
   shellCommandTimeoutMs?: number; // Shell command timeout override, default: 30000ms
   commandTimeoutMs?: number; // Exec command timeout override, default: 30000ms

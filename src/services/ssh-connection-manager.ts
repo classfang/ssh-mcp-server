@@ -11,6 +11,7 @@ import { hostVerifier } from "../utils/host-key.js";
 import { Logger } from "../utils/logger.js";
 import { collectSystemStatus } from "../utils/status-collector.js";
 import { ToolError } from "../utils/tool-error.js";
+import { runMenu } from "../utils/shell-menu.js";
 import { shellQuote } from "../utils/shell.js";
 import {
   assertValidJobId,
@@ -2530,6 +2531,9 @@ export class SSHConnectionManager {
     const readyMarker = `__MCP_READY__${readyId}__`;
 
     try {
+      if (config.shellMenu?.length) {
+        await runMenu(stream, config.shellMenu, this.getShellReadyTimeoutMs(config));
+      }
       await this.waitForShellReady(
         key,
         stream,

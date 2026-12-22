@@ -1235,6 +1235,33 @@ describe('SSH Connection Manager', () => {
   });
 
   describe('Shell transport', () => {
+    it('跳板机按分块提示依次回车、选择资产，进入目标后才启动探针', async () => {
+      const channel = new FakeShellChannel();
+      setupShellChannelMarkerHandling(channel);
+      const client = new FakeClient({
+        onConnect: () => setImmediate(() => client.emit('ready')),
+        onShell: ({ callback }) => {
+          callback(undefined, channel);
+          setImmediate(() => {
+            assert.deepEqual(channel.writes, []);
+            channel.emit('data', Buffer.from('Press En'));
+            channel.emit('data', Buffer.from('ter'));
+            channel.emit('data', Buffer.from('Opt>'));
+            assert.deepEqual(channel.writes, ['\n', 'app01\n']);
+            channel.emit('data', Buffer.from('Welcome user@host$ '));
+          });
+        },
+      });
+      manager.createClient = () => client;
+      manager.scheduleStatusCollection = () => {};
+      manager.setConfig({ shell: createPasswordConfig({
+        transportMode: 'shell', shellReadyTimeoutMs: 500,
+        shellMenu: [{ expect: 'Press Enter', send: '' }, { expect: 'Opt>', send: 'app01' }, { expect: 'user@host$' }],
+      }) });
+      await manager.connect('shell');
+      assert.equal(manager.shellReady.get('shell'), true);
+    });
+
     it('shell 模式连接初始化会进入 ready 流程', async () => {
       const channel = new FakeShellChannel();
       setupShellChannelMarkerHandling(channel);
