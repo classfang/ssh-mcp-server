@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 import { Logger } from "../utils/logger.js";
@@ -42,12 +42,12 @@ export function registerFileIoTools(server: McpServer): void {
       description:
         "Read a text file on the server over SFTP. Returns a byte range, so large files can be paged: " +
         "the header names the next offset. Refuses binary files (use download).",
-      inputSchema: {
+      inputSchema: z.object({
         remotePath: z.string().describe("Remote file path"),
         offset: z.number().int().nonnegative().optional().describe("Byte offset to start from (default 0)"),
         length: z.number().int().positive().optional().describe("Max bytes to read (default 65536)"),
         connectionName,
-      },
+      }),
     },
     async ({ remotePath, offset, length, connectionName }) => {
       try {
@@ -65,7 +65,7 @@ export function registerFileIoTools(server: McpServer): void {
       description:
         "Write text content to a file on the server over SFTP (overwrites, or appends with append=true). " +
         "Prefer this over echo/heredoc through execute-command for multi-line content or content with quotes.",
-      inputSchema: {
+      inputSchema: z.object({
         remotePath: z.string().describe("Remote file path"),
         content: z.string().describe("Text content to write (UTF-8)"),
         append: z.boolean().optional().describe("Append instead of overwrite (default false)"),
@@ -77,7 +77,7 @@ export function registerFileIoTools(server: McpServer): void {
           .optional()
           .describe("File permission bits for a newly created file, as a number, e.g. 420 for 0644 (optional)"),
         connectionName,
-      },
+      }),
     },
     async ({ remotePath, content, append, mode, connectionName }) => {
       try {

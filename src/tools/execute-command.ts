@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 import { Logger } from "../utils/logger.js";
@@ -16,7 +16,7 @@ export function registerExecuteCommandTool(server: McpServer): void {
       description:
         "Execute command on connected server and get output result. " +
         "A non-zero exit code is returned as the command's output followed by '[exit code] N' (not as a tool error).",
-      inputSchema: {
+      inputSchema: z.object({
         cmdString: z.string().describe("Command to execute"),
         directory: z.string().optional().describe("Working directory for command execution"),
         connectionName: z
@@ -29,7 +29,7 @@ export function registerExecuteCommandTool(server: McpServer): void {
           .describe(
             "Command execution timeout in milliseconds (optional; overrides the connection's commandTimeoutMs or shellCommandTimeoutMs, which defaults to 30000ms)",
           ),
-      },
+      }),
     },
     async ({ cmdString, directory, connectionName, timeout }) => {
       try {

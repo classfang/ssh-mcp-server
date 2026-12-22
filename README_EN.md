@@ -24,6 +24,22 @@ ssh-mcp-server is a bridging tool that enables AI assistants and other applicati
 
 **Upgrade notice** — Verify the server key through a trusted channel before connecting. SSH checks the MCP service account’s `~/.ssh/known_hosts` by default. Unknown hosts, changed keys and unreadable trust files stop the connection before authentication. For a single host, you can pin its key with `--host-key-fingerprint SHA256:…`.
 
+## Runtime and protocol
+
+Requires Node.js 20 or later. Both stdio and Streamable HTTP support MCP 2026-07-28 and legacy `initialize` clients. Use an SDK to send `server/discover` with the protocol version, client information and capabilities.
+
+### Quotes and text encoding on Windows hosts
+
+Windows OpenSSH defaults to `cmd.exe`. If JSON quotes disappear from PowerShell commands, check the default shell with native SSH. With PowerShell 7 installed, inspect and set [DefaultShell](https://learn.microsoft.com/windows-server/administration/openssh/openssh-server-configuration) in an elevated PowerShell session on the remote host. Record the previous value and keep console access available. This affects all new SSH sessions.
+
+```powershell
+Get-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
+$pwsh = (Get-Command pwsh.exe -ErrorAction Stop).Source
+New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -Value $pwsh -PropertyType String -Force
+```
+
+Reconnect and test `'{"name":"中文"}' | ConvertFrom-Json` in `exec` mode without a directory or template. Output is decoded as UTF-8. Check the program’s output encoding if text is garbled. A shell change cannot convert every legacy code page. Restore the previous value or remove the new property to roll back. Persistent shell probes, background jobs and directory changes still require POSIX syntax.
+
 ## ✨ Key Features
 
 - **🔒 Secure Connections**: Supports multiple secure SSH connection methods, including password authentication and private key authentication (with passphrase support)

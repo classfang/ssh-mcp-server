@@ -51,7 +51,7 @@ digraph ssh_mcp_helper {
 ```
 
 ### Step 0：前置环境检查
-- 运行 `node -v` 与 `npx --version` 确认本机有 Node.js（推荐 v18+）
+- 运行 `node -v` 与 `npx --version` 确认本机有 Node.js（要求 v20+）
 - 缺失则先提示用户安装 Node.js，再继续后续步骤
 
 ### Step 1：选择 MCP 客户端（AskUserQuestion 多选一）

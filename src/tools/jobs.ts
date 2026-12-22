@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 import { Logger } from "../utils/logger.js";
@@ -47,11 +47,11 @@ export function registerJobTools(server: McpServer): void {
         "Start a long-running command in the background on the server and return a job id immediately. " +
         "Use job-status to read its output and exit code, job-kill to stop it. " +
         "Prefer this over execute-command for builds, deploys or anything that may exceed the command timeout.",
-      inputSchema: {
+      inputSchema: z.object({
         cmdString: z.string().describe("Command to run in the background"),
         directory: z.string().optional().describe("Working directory for the command"),
         connectionName,
-      },
+      }),
     },
     async ({ cmdString, directory, connectionName }) => {
       try {
@@ -70,7 +70,7 @@ export function registerJobTools(server: McpServer): void {
         "Show state (running/exited/killed/lost), exit code, elapsed time and output of a background job. " +
         "Without offset it returns the last part of the output; with offset it returns output from that byte, " +
         "and the reply names the next offset so repeated polling only reads what is new.",
-      inputSchema: {
+      inputSchema: z.object({
         jobId: z.string().describe("Job id returned by job-start"),
         offset: z.number().int().nonnegative().optional().describe("Byte offset to read output from (optional)"),
         tailBytes: z
@@ -86,7 +86,7 @@ export function registerJobTools(server: McpServer): void {
           .optional()
           .describe("Max bytes of output to return in one call (default 65536)"),
         connectionName,
-      },
+      }),
     },
     async ({ jobId, offset, tailBytes, maxBytes, connectionName }) => {
       try {
@@ -101,10 +101,10 @@ export function registerJobTools(server: McpServer): void {
     "job-kill",
     {
       description: "Stop a running background job (SIGTERM, then SIGKILL after 5s), including its child processes.",
-      inputSchema: {
+      inputSchema: z.object({
         jobId: z.string().describe("Job id returned by job-start"),
         connectionName,
-      },
+      }),
     },
     async ({ jobId, connectionName }) => {
       try {
@@ -119,10 +119,10 @@ export function registerJobTools(server: McpServer): void {
     "job-list",
     {
       description: "List recent background jobs on the server with their state. Finished jobs are pruned after 7 days.",
-      inputSchema: {
+      inputSchema: z.object({
         limit: z.number().int().positive().max(100).optional().describe("Max jobs to list (default 20)"),
         connectionName,
-      },
+      }),
     },
     async ({ limit, connectionName }) => {
       try {

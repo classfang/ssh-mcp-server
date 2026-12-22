@@ -154,6 +154,29 @@ describe('MCP server lifecycle', () => {
     }
   });
 
+  it('新版 stdio 客户端无需 initialize 即可发现服务并列出工具', async () => {
+    const { tmpDir, configPath } = createTempConfig();
+    const { child, closeInput } = spawnServer(configPath);
+    try {
+      const _meta = {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        'io.modelcontextprotocol/clientCapabilities': {},
+        'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
+      };
+      for (const [id, method] of [[1, 'server/discover'], [2, 'tools/list']]) {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { _meta } }) + '\n');
+        const reply = JSON.parse(await waitForOutput(child.stdout, /\n/));
+        assert.ok(reply.result, JSON.stringify(reply.error));
+        if (id === 1) assert.ok(reply.result.supportedVersions.includes('2026-07-28'));
+        else assert.ok(reply.result.tools.some(tool => tool.name === 'execute-command'));
+      }
+    } finally {
+      closeInput();
+      child.kill('SIGKILL');
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('accepts initialize requests while pre-connect is still pending', async () => {
     const handshakeServer = net.createServer();
     const sockets = new Set();

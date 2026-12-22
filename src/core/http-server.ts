@@ -1,8 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { Socket } from "node:net";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { McpServer, createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
+import { toNodeHandler } from "@modelcontextprotocol/node";
 import type { HttpListenConfig } from "../models/types.js";
 import { Logger } from "../utils/logger.js";
 
@@ -92,10 +92,33 @@ export class McpHttpServer {
   private allowedHosts?: string[];
   private closed = false;
 
+  private readonly handler: ReturnType<typeof createMcpHandler>;
+  private readonly dispatch: ReturnType<typeof toNodeHandler>;
+
   constructor(
     private readonly config: HttpListenConfig,
-    private readonly createMcpServer: () => McpServer,
-  ) {}
+    createMcpServer: () => McpServer,
+  ) {
+    const onerror = (error: Error) => Logger.log(`MCP HTTP transport error: ${error.message}`, "error");
+    this.handler = createMcpHandler(createMcpServer, { legacy: "reject", responseMode: "json", onerror });
+    this.dispatch = toNodeHandler({
+      fetch: async (request) => {
+        if (!await isLegacyRequest(request)) return this.handler.fetch(request);
+        // SDK 默认的旧版回退返回 SSE，已有客户端依赖单次 JSON 响应。
+        const server = createMcpServer();
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
+        try {
+          await server.connect(transport);
+          return await transport.handleRequest(request);
+        } finally {
+          await server.close();
+        }
+      },
+    }, { onerror });
+  }
 
   async listen(): Promise<string> {
     const httpServer = createServer((req, res) => {
@@ -147,6 +170,7 @@ export class McpHttpServer {
       return;
     }
     this.closed = true;
+    await this.handler.close();
     if (!httpServer.listening) {
       return;
     }
@@ -222,40 +246,12 @@ export class McpHttpServer {
         return;
       }
 
-      const mcp = this.createMcpServer();
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-        ...(this.allowedHosts
-          ? {
-              enableDnsRebindingProtection: true,
-              allowedHosts: this.allowedHosts,
-            }
-          : {}),
-      });
-      transport.onerror = (error) => {
-        Logger.log(`MCP HTTP transport error: ${error.message}`, "error");
-      };
-
-      let settled = false;
-      const closeSession = () => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        void transport.close().catch(() => {});
-        void mcp.close().catch(() => {});
-      };
-
-      // Closing the transport from res "close" aborts an in-flight JSON response
-      // before the SDK can settle handleRequest, so a client disconnect hangs
-      // that request forever. Clean up only after the request promise finishes.
-      try {
-        await mcp.connect(transport);
-        await transport.handleRequest(req, res);
-      } finally {
-        closeSession();
+      // 在新旧协议分流之前校验完整 Host（含端口）。
+      if (this.allowedHosts && !this.allowedHosts.includes(req.headers.host?.toLowerCase() ?? "")) {
+        writeJson(res, 403, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Host" } });
+        return;
       }
+      await this.dispatch(req, res);
     } catch (error) {
       Logger.log(`HTTP request failed: ${(error as Error).message}`, "error");
       writeJson(res, 500, {

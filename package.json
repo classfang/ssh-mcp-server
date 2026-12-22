@@ -30,7 +30,8 @@
   "author": "Junki",
   "license": "ISC",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.27.0",
+    "@modelcontextprotocol/node": "^2.1.3",
+    "@modelcontextprotocol/server": "^2.6.0",
     "socks": "^2.8.7",
     "ssh2": "^1.17.0",
     "zod": "^4.3.6"
@@ -42,5 +43,8 @@
   },
   "files": [
     "build/**/*"
-  ]
+  ],
+  "engines": {
+    "node": ">=20"
+  }
 }

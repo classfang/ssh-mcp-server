@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 import { Logger } from "../utils/logger.js";
@@ -14,11 +14,11 @@ export function registerUploadTool(server: McpServer): void {
     "upload",
     {
       description: "Upload a file, or a whole directory (recursively; symlinks skipped, max 2000 files), to connected server",
-      inputSchema: {
+      inputSchema: z.object({
         localPath: z.string().describe("Local path"),
         remotePath: z.string().describe("Remote path (POSIX absolute like /home/user/file.txt, or Windows drive-absolute like C:/Users/file.txt)"),
         connectionName: z.string().optional().describe("SSH connection name (optional, default is 'default')"),
-      },
+      }),
     },
     async ({ localPath, remotePath, connectionName }) => {
       try {

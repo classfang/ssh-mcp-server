@@ -1,4 +1,4 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer } from "@modelcontextprotocol/server";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 
 type ServerInfo = ReturnType<SSHConnectionManager["getAllServerInfos"]>[number];

@@ -1,5 +1,5 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 import { CommandLineParser } from "../cli/command-line-parser.js";
 import { Logger } from "../utils/logger.js";
@@ -12,7 +12,7 @@ import type { ParsedArgs } from "../models/types.js";
  * MCP Server class
  */
 export class SshMcpServer {
-  private server?: McpServer;
+  private server?: StdioServerHandle;
   private httpServer?: McpHttpServer;
   private sshManager: SSHConnectionManager;
   private shutdownHandlersRegistered = false;
@@ -148,9 +148,7 @@ export class SshMcpServer {
       const endpoint = await this.httpServer.listen();
       Logger.log(`MCP HTTP server listening on ${endpoint}`);
     } else {
-      this.server = this.createMcpServer();
-      const transport = new StdioServerTransport();
-      await this.server.connect(transport);
+      this.server = serveStdio(() => this.createMcpServer(), { legacy: "serve" });
       Logger.log("MCP server connection established");
     }
 

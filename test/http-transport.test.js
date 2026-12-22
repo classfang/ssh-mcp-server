@@ -100,8 +100,9 @@ async function stopServer(child, tmpDir) {
   }
 }
 
-async function postJson(url, body, token) {
+async function postJson(url, body, token, extraHeaders = {}) {
   const headers = {
+    ...extraHeaders,
     'content-type': 'application/json',
     accept: 'application/json, text/event-stream',
   };
@@ -211,6 +212,16 @@ describe('MCP HTTP transport', () => {
       assert.strictEqual(tools.status, 200);
       const names = tools.json?.result?.tools?.map((tool) => tool.name);
       assert.ok(names?.includes('execute-command'), tools.text);
+
+      const _meta = {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        'io.modelcontextprotocol/clientCapabilities': {},
+        'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
+      };
+      const discovery = await postJson(endpoint, {
+        jsonrpc: '2.0', id: 3, method: 'server/discover', params: { _meta },
+      }, undefined, { 'MCP-Protocol-Version': '2026-07-28', 'Mcp-Method': 'server/discover' });
+      assert.ok(discovery.json?.result?.supportedVersions?.includes('2026-07-28'), discovery.text);
 
       const target = new URL(endpoint);
       const rejectedHost = await postWithHost(endpoint, `evil.example:${target.port}`);

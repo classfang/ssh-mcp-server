@@ -28,6 +28,22 @@ ssh-mcp-server 是一个桥接工具，可以让 AI 助手等支持 MCP 协议�
 
 **升级提示**：连接前请通过可信渠道核对服务器主机公钥。默认校验运行 MCP 服务的账户下的 `~/.ssh/known_hosts`。未知主机、密钥变更或信任文件不可读时，连接会在用户认证前终止。也可用 `--host-key-fingerprint SHA256:…` 固定单台主机指纹。
 
+## 运行环境与协议
+
+需要 Node.js 20 或更高版本。stdio 和 Streamable HTTP 支持 MCP 2026-07-28，旧版客户端仍可使用 `initialize`。新版客户端应使用 SDK 发送带协议版本、客户端信息和能力声明的 `server/discover` 请求。
+
+### Windows 远端的引号和中文输出
+
+Windows OpenSSH 默认使用 `cmd.exe`。如果 PowerShell 命令中的 JSON 引号丢失，先用原生 SSH 核对默认 Shell。确认已安装 PowerShell 7 后，在远端管理员 PowerShell 中检查并设置 [DefaultShell](https://learn.microsoft.com/windows-server/administration/openssh/openssh-server-configuration)。此项影响所有新 SSH 会话，请记录原值并保留控制台访问。
+
+```powershell
+Get-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue
+$pwsh = (Get-Command pwsh.exe -ErrorAction Stop).Source
+New-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -Value $pwsh -PropertyType String -Force
+```
+
+重新连接，使用 `exec` 且不指定 `directory` 或模板，测试 `'{"name":"中文"}' | ConvertFrom-Json`。MCP 按 UTF-8 解码，若仍乱码，请核对具体程序的输出编码。更换 Shell 无法自动转换旧程序的代码页。若原来没有该值，回滚时删除新增的 `DefaultShell`；否则恢复原值。持久 Shell 探针、后台任务和目录切换仍依赖 POSIX 语法。
+
 ## ✨ 功能亮点
 
 - **🔒 安全连接**：支持多种安全的 SSH 连接方式，包括密码认证和私钥认证（支持带密码的私钥）
