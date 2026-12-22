@@ -585,6 +585,8 @@ ssh-mcp-server config import --in ssh-config.json --file ~/.ssh-mcp-server.enc
 ssh-mcp-server config export --file ~/.ssh-mcp-server.enc --out backup.json
 ```
 
+导出会创建新的明文文件，不能覆盖已有文件。导入会替换目标存储中的全部连接，已有存储须先用当前密钥解密成功。设置了 `SSH_MCP_CONFIG_KEY` 且未指定 `--key` 时，初始化直接使用环境变量，不生成默认密钥文件。
+
 启动服务时 `--config-file` 直接指向加密存储即可，密文格式按文件头自动识别；密钥来源优先级为 `--config-key <keyfile|literal>` > 环境变量 `SSH_MCP_CONFIG_KEY` > 默认密钥文件 `~/.ssh-mcp-server.key`。密钥材料既可以是 64 位十六进制原始密钥（`config init` 生成），也可以是任意口令（经 scrypt 派生）。
 
 ```bash

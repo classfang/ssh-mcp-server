@@ -65,11 +65,60 @@ describe('config CLI', () => {
   });
 
   after(() => {
-    process.env.SSH_MCP_CONFIG_KEY = savedEnv.SSH_MCP_CONFIG_KEY;
+    if (savedEnv.SSH_MCP_CONFIG_KEY === undefined) delete process.env.SSH_MCP_CONFIG_KEY;
+    else process.env.SSH_MCP_CONFIG_KEY = savedEnv.SSH_MCP_CONFIG_KEY;
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
   const keyArgs = () => ['--key', keyFile];
+
+  it('明文导出仅限本人读取且不能覆盖已有文件', async () => {
+    const out = path.join(dir, 'private.json');
+    const exportTo = file => runConfigCli(['export', '--file', source, ...keyArgs(), '--out', file]);
+    const source = path.join(dir, 'export.enc');
+    await runConfigCli(['init', '--file', source, ...keyArgs()]);
+    await exportTo(out);
+    if (process.platform !== 'win32') {
+      assert.strictEqual(fs.statSync(out).mode & 0o077, 0);
+    }
+    for (const file of [out, keyFile, source]) {
+      const original = fs.readFileSync(file);
+      await assert.rejects(exportTo(file), { code: 'EEXIST' });
+      assert.deepStrictEqual(fs.readFileSync(file), original);
+    }
+  });
+
+  it('密钥与配置不能共用同一路径', async () => {
+    const file = path.join(dir, 'same');
+    await assert.rejects(runConfigCli(['init', '--file', file, '--key', file]), /different/);
+    assert.ok(!fs.existsSync(file));
+  });
+
+  it('导入不会覆盖密钥、明文源文件或使用其他密钥的存储', async () => {
+    const plain = path.join(dir, 'input.json');
+    fs.writeFileSync(plain, '[]');
+    const other = path.join(dir, 'other.enc');
+    fs.writeFileSync(other, encryptJson([], 'different-key'));
+    for (const file of [plain, keyFile, other]) {
+      const original = fs.readFileSync(file);
+      await assert.rejects(runConfigCli(['import', '--in', plain, '--file', file, ...keyArgs()]));
+      assert.deepStrictEqual(fs.readFileSync(file), original);
+    }
+  });
+
+  it('环境变量初始化时不创建默认密钥', async (t) => {
+    t.mock.method(os.default, 'homedir', () => dir);
+    const file = path.join(dir, 'env.enc');
+    process.env.SSH_MCP_CONFIG_KEY = 'test-pass';
+    try {
+      await runConfigCli(['init', '--file', file]);
+      assert.deepStrictEqual(decryptJson(fs.readFileSync(file), 'test-pass'), []);
+      assert.ok(!fs.existsSync(path.join(dir, '.ssh-mcp-server.key')));
+    } finally {
+      delete process.env.SSH_MCP_CONFIG_KEY;
+    }
+  });
+
 
   it('init 创建空加密存储', async () => {
     await runConfigCli(['init', '--file', storeFile, ...keyArgs()]);
@@ -140,7 +189,8 @@ describe('--config-file 加密加载', () => {
 
   after(() => {
     process.argv = originalArgv;
-    process.env.SSH_MCP_CONFIG_KEY = savedEnv.SSH_MCP_CONFIG_KEY;
+    if (savedEnv.SSH_MCP_CONFIG_KEY === undefined) delete process.env.SSH_MCP_CONFIG_KEY;
+    else process.env.SSH_MCP_CONFIG_KEY = savedEnv.SSH_MCP_CONFIG_KEY;
     fs.rmSync(dir, { recursive: true, force: true });
   });
 

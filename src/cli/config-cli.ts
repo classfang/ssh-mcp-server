@@ -44,13 +44,13 @@ Actions:
   list    --file <store.enc> [--show-secrets]
           List connections. Secrets are masked unless --show-secrets.
   export  --file <store.enc> --out <plain.json>
-          Decrypt to a plaintext JSON file (for migration/backup).
+          Decrypt to a new plaintext JSON file (for migration/backup).
   import  --in <plain.json> --file <store.enc> [--key <keyfile>]
           Replace the store with the contents of a plaintext JSON file
           (accepts array or object format, same as --config-file).
 
 Key resolution (highest priority first):
-  1. --key / --config-key <keyfile|literal>
+  1. --key <keyfile> (server: --config-key <keyfile|literal>)
   2. env SSH_MCP_CONFIG_KEY
   3. default key file ~/.ssh-mcp-server.key
 
@@ -86,7 +86,7 @@ function saveStore(storeFile: string, entries: StoreEntry[], keyOption?: string)
     path.dirname(storeFile),
     `.${path.basename(storeFile)}.tmp-${process.pid}-${Date.now()}`
   );
-  fs.writeFileSync(tmpFile, encrypted, { mode: 0o600 });
+  fs.writeFileSync(tmpFile, encrypted, { mode: 0o600, flag: "wx" });
   try {
     fs.chmodSync(tmpFile, 0o600);
   } catch {
@@ -95,18 +95,23 @@ function saveStore(storeFile: string, entries: StoreEntry[], keyOption?: string)
   fs.renameSync(tmpFile, storeFile);
 }
 
-/** 确保 --key(或默认路径)的密钥文件存在,不存在则生成;返回密钥文件路径 */
-function ensureKeyFile(keyOption?: string): string {
-  const target = keyOption && keyOption.trim() && !fs.existsSync(keyOption.trim())
-    ? keyOption.trim()
-    : keyOption && keyOption.trim() && fs.existsSync(keyOption.trim())
-      ? keyOption.trim()
-      : defaultKeyPath();
-  if (!fs.existsSync(target)) {
-    generateKeyFile(target);
-    console.log(`[config] generated key file: ${target} (keep it private)`);
+/** 新建存储时仅在需要文件密钥的情况下生成密钥。 */
+function createStore(storeFile: string, entries: StoreEntry[], keyOption?: string): void {
+  const explicit = keyOption?.trim();
+  if (!explicit && process.env.SSH_MCP_CONFIG_KEY?.trim()) {
+    console.log("[config] using SSH_MCP_CONFIG_KEY");
+  } else {
+    const target = path.resolve(explicit || defaultKeyPath());
+    if (target === storeFile) {
+      fail("Key and store must use different files");
+    }
+    if (!fs.existsSync(target)) {
+      generateKeyFile(target);
+      console.log(`[config] generated key file: ${target} (keep it private)`);
+    }
   }
-  return target;
+  const encrypted = encryptJson(entries, resolveKeyMaterial(keyOption));
+  fs.writeFileSync(storeFile, encrypted, { mode: 0o600, flag: "wx" });
 }
 
 /** 把明文 JSON(数组或对象格式,同 --config-file)归一化为存储数组 */
@@ -161,20 +166,8 @@ export async function runConfigCli(argv: string[]): Promise<number> {
     if (fs.existsSync(storeFile)) {
       fail(`Store file already exists: ${storeFile}`);
     }
-    const keyFile = ensureKeyFile(values.key);
-    const keyMaterial = resolveKeyMaterial(values.key);
-    fs.writeFileSync(storeFile, encryptJson([], keyMaterial), { mode: 0o600 });
-    try {
-      fs.chmodSync(storeFile, 0o600);
-    } catch {
-      // Windows 上 chmod 是近似语义,失败不阻塞
-    }
+    createStore(storeFile, [], values.key);
     console.log(`[config] created encrypted store: ${storeFile}`);
-    console.log(`[config] key file in use: ${keyFile}`);
-    console.log(
-      "[config] start the server with: " +
-        `ssh-mcp-server --config-file "${storeFile}"`
-    );
     return 0;
   }
 
@@ -323,7 +316,7 @@ export async function runConfigCli(argv: string[]): Promise<number> {
     }
     const entries = loadStore(path.resolve(values.file), values.key);
     const outFile = path.resolve(values.out);
-    fs.writeFileSync(outFile, JSON.stringify(entries, null, 2) + "\n");
+    fs.writeFileSync(outFile, JSON.stringify(entries, null, 2) + "\n", { mode: 0o600, flag: "wx" });
     console.log(`[config] exported ${entries.length} connection(s) to ${outFile} (PLAINTEXT - handle with care)`);
     return 0;
   }
@@ -353,10 +346,12 @@ export async function runConfigCli(argv: string[]): Promise<number> {
     const entries = normalizePlainConfig(parsed);
     const storeFile = path.resolve(values.file);
     if (!fs.existsSync(storeFile)) {
-      const keyFile = ensureKeyFile(values.key);
-      console.log(`[config] store did not exist, created with key: ${keyFile}`);
+      createStore(storeFile, entries, values.key);
+    } else {
+      // 覆盖前验证目标是可读取的加密存储。
+      loadStore(storeFile, values.key);
+      saveStore(storeFile, entries, values.key);
     }
-    saveStore(storeFile, entries, values.key);
     console.log(`[config] imported ${entries.length} connection(s) into ${storeFile} (store replaced)`);
     return 0;
   }

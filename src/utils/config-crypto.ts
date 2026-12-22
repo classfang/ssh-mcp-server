@@ -131,7 +131,7 @@ export function resolveKeyMaterial(cliKey?: string): string {
 /** 生成 64 位十六进制原始密钥并写入文件(权限 0600),返回十六进制字符串 */
 export function generateKeyFile(filePath: string): string {
   const hex = crypto.randomBytes(32).toString("hex");
-  fs.writeFileSync(filePath, hex + "\n", { mode: 0o600 });
+  fs.writeFileSync(filePath, hex + "\n", { mode: 0o600, flag: "wx" });
   try {
     fs.chmodSync(filePath, 0o600);
   } catch {
