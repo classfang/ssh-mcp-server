@@ -31,10 +31,13 @@ test('ForwardAgent 按主机生效，转发不覆盖密码登录，允许显式�
   assert.equal(config.password, 'p');
   assert.deepEqual(config.authHandler, ['none', 'password']);
   assert.equal(off.forwardAgent, false);
-  assert.equal(other.forwardAgent, undefined);
+  assert.equal(other.forwardAgent, false);
   assert.equal(parse('on', '--forward-agent', 'false').default.forwardAgent, false);
   assert.throws(() => parse('other', '--forward-agent', 'typo'), /true or false/);
   assert.equal((await manager.buildClientConfig('off', off)).agentForward, undefined);
+  fs.writeFileSync(file, 'Host=off\n ForwardAgent=no\nHost * !sensitive\n ForwardAgent=yes\n');
+  assert.equal(parse('OFF').default.forwardAgent, false);
+  assert.equal(parse('SENSITIVE').default.forwardAgent, undefined);
   delete process.env.SSH_AUTH_SOCK;
   if (process.platform !== 'win32') assert.throws(() => parse('on'), /requires/);
 });

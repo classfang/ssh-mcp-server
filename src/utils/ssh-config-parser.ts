@@ -67,9 +67,12 @@ function parseConfigFile(filePath: string, visited: Set<string>): HostBlock[] {
     line = line.trim();
 
     if (!line) continue;
+    line = line.replace(/^(host|include|match|forwardagent)\s*=\s*/i, '$1 ');
 
     // 无法求值的 Match 不能把转发授权扩散至整个 Host。
     if (/^match\s/i.test(line)) {
+      if (currentBlock) blocks.push(currentBlock);
+      currentBlock = { patterns: [], config: new Map() };
       conditional = true;
       continue;
     }
@@ -88,7 +91,9 @@ function parseConfigFile(filePath: string, visited: Set<string>): HostBlock[] {
         if (fs.existsSync(includePath)) {
           const included = parseConfigFile(includePath, visited);
           if (scoped) {
-            for (const block of included) block.config.delete('forwardagent');
+            for (const block of included) {
+              if (block.config.has('forwardagent')) block.config.set('forwardagent', 'no');
+            }
           }
           blocks.push(...included);
         }
@@ -118,8 +123,11 @@ function parseConfigFile(filePath: string, visited: Set<string>): HostBlock[] {
       };
     }
 
-    if (conditional && /^forwardagent[\s=]/i.test(line)) continue;
-    line = line.replace(/^forwardagent\s*=\s*/i, 'ForwardAgent ');
+    if (conditional && /^forwardagent\s/i.test(line)) {
+      // 不确定是否命中时，不能让后面的通配规则覆盖潜在的禁止转发指令。
+      blocks.push({ patterns: ['*'], config: new Map([['forwardagent', 'no']]) });
+      continue;
+    }
     const spaceIndex = line.search(/\s/);
     if (spaceIndex !== -1) {
       const key = line.substring(0, spaceIndex).toLowerCase();
@@ -239,7 +247,7 @@ function hostPatternMatches(hostAlias: string, pattern: string): boolean {
     .replace(/\*/g, '.*')
     .replace(/\?/g, '.');
 
-  return new RegExp(`^${regexSource}$`).test(hostAlias);
+  return new RegExp(`^${regexSource}$`, 'i').test(hostAlias);
 }
 
 /**
