@@ -324,7 +324,43 @@ docker exec -i mycontainer sh -c <quotedCommand>
 ssh jumphost <quotedCommand>
 ```
 
+#### SSH agent forwarding
+
+With `--host`, matching SSH config entries can set `ForwardAgent yes/no`. Forwarding defaults to off. Use `--forward-agent false` to disable it or `--forward-agent true` to enable it for all selected hosts. JSON connections use `"forwardAgent": true`. The socket comes from `--agent`, `SSH_AUTH_SOCK` or the Windows OpenSSH Agent pipe. Setting `--agent` alone enables local authentication only.
+
+Only forward to trusted destinations. A remote host can request signatures from the forwarded agent. The parser does not fully support OpenSSH `Match`, conditional Include or custom ForwardAgent sockets. Disable automatic forwarding and configure individual connections if you rely on such directives.
+
+#### Non-interactive sudo
+
+Add the following field to a trusted JSON connection. Inject the password into the named environment variable through a secret manager before starting MCP. Keep passwords out of command lines, configuration files and tool arguments.
+
+```json
+{
+  "sudo": {
+    "passwordEnv": "SSH_MCP_SUDO_PASSWORD_OPS",
+    "commands": ["sudo /usr/bin/id -u"]
+  }
+}
+```
+
+Pass exactly `sudo /usr/bin/id -u` to `execute-command`. Normal command filters still apply. Use `exec` without a directory or template. Background jobs are unsupported. Use absolute executable paths and space-separated arguments without quotes, variables or shell expressions. Use `SSH_MCP_SUDO_PASSWORD` with an optional underscore and uppercase alphanumeric suffix. The server responds once over non-PTY stdin when `/usr/bin/sudo` sends the unique prompt for this invocation. Policies requiring a TTY or multiple challenges are unsupported. Restrict sudoers on the host. Avoid granting access to interpreters or mutable scripts. This list controls password delivery only.
+
 ### 8. 🚇 Bastion / Jump Host (`transportMode: shell`)
+
+For a menu-based gateway, add these fields to the JSON connection to wait for the asset prompt, select the host and wait for its shell.
+
+```json
+{
+  "transportMode": "shell",
+  "shellReadyTimeoutMs": 15000,
+  "shellMenu": [
+    { "expect": "Opt>", "send": "app01" },
+    { "expect": "ops@app01:" }
+  ]
+}
+```
+
+Prompts are literal strings. An empty string sends Enter. Omit `send` to wait only. Up to 20 steps share one menu timeout (`shellReadyTimeoutMs`). The POSIX shell probe runs after the menu. Substitute your actual prompts and keep passwords and OTPs out of these steps.
 
 `transportMode` defaults to `exec`. Switch to `shell` when:
 

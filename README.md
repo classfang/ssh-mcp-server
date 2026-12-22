@@ -328,7 +328,43 @@ docker exec -i mycontainer sh -c <quotedCommand>
 ssh jumphost <quotedCommand>
 ```
 
+#### SSH Agent 转发
+
+使用 `--host` 时，支持读取 SSH config 中匹配主机的 `ForwardAgent yes/no`。默认关闭。使用 `--forward-agent false` 可强制禁用，`--forward-agent true` 会对所有选中的主机启用。JSON 配置使用布尔值 `"forwardAgent": true`。Agent 来自 `--agent`、`SSH_AUTH_SOCK` 或 Windows OpenSSH Agent 管道。仅配置 `--agent` 用于本地认证，不会自动转发。
+
+只向可信主机转发。远端能使用转发的 Agent 请求签名。解析器不支持完整的 OpenSSH `Match`、条件 Include 语义或自定义 ForwardAgent 套接字。依赖这些条件时请禁用自动转发，并为单独连接明确配置。
+
+#### 非交互式 sudo
+
+仅在可信连接的 JSON 对象中加入以下字段。启动 MCP 服务前通过密钥管理器注入对应环境变量，避免把密码写入命令、配置或工具参数。
+
+```json
+{
+  "sudo": {
+    "passwordEnv": "SSH_MCP_SUDO_PASSWORD_OPS",
+    "commands": ["sudo /usr/bin/id -u"]
+  }
+}
+```
+
+用 `execute-command` 原样提交 `sudo /usr/bin/id -u`。正常命令黑白名单仍生效。仅支持无模板、无工作目录的 `exec`，不支持后台任务。程序使用绝对路径，参数按空格分隔，不支持引号、变量或 Shell 表达式。环境变量名使用 `SSH_MCP_SUDO_PASSWORD` 或追加下划线和大写字母、数字。仅当远端 `/usr/bin/sudo` 发出本次提示时，服务才通过无 PTY 的标准输入应答一次。需要 TTY 或多轮认证的 sudo 策略不适用。请在服务端限制 sudoers 权限，避免授权通用解释器或可修改的脚本。此列表只控制密码应答，不替代命令白名单。
+
 ### 8. 🚇 堡垒机 / 跳板机（`transportMode: shell`）
+
+在 JSON 连接中可配置菜单选择流程。例如，等待 `Opt>` 后输入目标名称，再等目标主机的提示符出现。
+
+```json
+{
+  "transportMode": "shell",
+  "shellReadyTimeoutMs": 15000,
+  "shellMenu": [
+    { "expect": "Opt>", "send": "app01" },
+    { "expect": "ops@app01:" }
+  ]
+}
+```
+
+每步按固定文本匹配。空字符串发送回车，省略 `send` 只等待。最多 20 步，共用 `shellReadyTimeoutMs` 菜单超时。菜单结束后才启动 POSIX Shell 探针。请用实际提示符替换示例，不要在菜单中填写密码或验证码。
 
 `transportMode` 默认是 `exec`。出现下面这些情况时，应该切换到 `shell`：
 
