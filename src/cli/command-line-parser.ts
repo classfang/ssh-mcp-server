@@ -1,3 +1,4 @@
+import { parseSudo } from "../utils/sudo.js";
 import { parseMenu } from "../utils/shell-menu.js";
 import { parseArgs } from "node:util";
 import { SSHConfig, SshConnectionConfigMap, ParsedArgs, McpTransport } from "../models/types.js";
@@ -625,6 +626,7 @@ export class CommandLineParser {
       transportMode:
         this.parseTransportMode(config.transportMode) ||
         this.DEFAULT_TRANSPORT_MODE,
+      sudo: parseSudo(config.sudo, config.transportMode, config.commandTemplate),
       shellMenu: parseMenu(config.shellMenu, config.transportMode),
       shellReadyTimeoutMs:
         this.parseTimeout(

@@ -10,6 +10,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { SocksClient } from 'socks';
 import { SSHConnectionManager } from '../build/services/ssh-connection-manager.js';
+import { parseSudo } from '../build/utils/sudo.js';
 import { ToolError } from '../build/utils/tool-error.js';
 import { Logger } from '../build/utils/logger.js';
 
@@ -286,6 +287,56 @@ describe('SSH Connection Manager', () => {
     manager.disconnect();
     manager.createClient = originalCreateClient;
     manager.scheduleStatusCollection = originalScheduleStatusCollection;
+  });
+
+  it('非交互 sudo 只在收到完整的本次提示后通过 stdin 应答一次', async t => {
+    const passwordEnv = 'SSH_MCP_SUDO_PASSWORD_TEST';
+    const saved = process.env[passwordEnv];
+    t.after(() => {
+      if (saved === undefined) delete process.env[passwordEnv];
+      else process.env[passwordEnv] = saved;
+    });
+    const cmd = 'sudo /usr/bin/id -u';
+    const sudo = parseSudo({ passwordEnv, commands: [cmd] }, 'exec');
+    assert.throws(() => parseSudo(sudo, 'shell'), /exec mode/);
+    assert.throws(() => parseSudo({ ...sudo, commands: ['sudo /bin/id; echo'] }, 'exec'));
+    assert.throws(() => parseSudo({ ...sudo, passwordEnv: 'PATH' }, 'exec'));
+    const secret = 'private-test-value';
+    const inputs = [];
+    const client = new FakeClient({
+      onConnect: () => setImmediate(() => client.emit('ready')),
+      onExec: ({ command, options, callback }) => {
+        assert.equal(options.pty, false);
+        assert.ok(!command.includes(secret));
+        assert.ok(command.endsWith("-- '/usr/bin/id' '-u'"));
+        const prompt = command.match(/MCP_SUDO_[a-f0-9-]+/)[0];
+        const channel = new FakeExecStream();
+        channel.end = input => inputs.push(input);
+        callback(undefined, channel);
+        setImmediate(() => {
+          if (!inputs.length) {
+            channel.stderr.emit('data', Buffer.from(prompt.slice(0, 10)));
+            assert.equal(inputs.length, 0);
+            channel.stderr.emit('data', Buffer.from(prompt.slice(10)));
+            channel.stderr.emit('data', Buffer.from(prompt));
+          }
+          channel.emit('data', Buffer.from('0\n'));
+          channel.emit('close', 0);
+        });
+      },
+    });
+    manager.createClient = () => client;
+    manager.scheduleStatusCollection = () => {};
+    manager.setConfig({ dev: createPasswordConfig({ sudo }) });
+    delete process.env[passwordEnv];
+    await assert.rejects(manager.executeCommand(cmd), /password environment/);
+    process.env[passwordEnv] = secret;
+    await assert.rejects(manager.executeCommand(cmd + ' other'), /exact configured/);
+    await assert.rejects(manager.executeCommand(cmd, '/tmp'), /working directory/);
+    assert.equal(client.execCalls.length, 0);
+    assert.equal(await manager.executeCommand(cmd), '0');
+    assert.equal(await manager.executeCommand(cmd), '0');
+    assert.deepEqual(inputs, [secret + '\n']);
   });
 
   describe('默认私钥回退的连接生命周期', () => {

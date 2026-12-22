@@ -11,6 +11,7 @@ import { hostVerifier } from "../utils/host-key.js";
 import { Logger } from "../utils/logger.js";
 import { collectSystemStatus } from "../utils/status-collector.js";
 import { ToolError } from "../utils/tool-error.js";
+import { prepareSudo } from "../utils/sudo.js";
 import { runMenu } from "../utils/shell-menu.js";
 import { shellQuote } from "../utils/shell.js";
 import {
@@ -2228,6 +2229,7 @@ export class SSHConnectionManager {
       (transportMode === "shell"
         ? this.getShellCommandTimeoutMs(config)
         : this.getCommandTimeoutMs(config));
+    const sudo = options.prevalidatedInternalCommand ? undefined : prepareSudo(config, cmdString, directory);
     const connectionTimeoutMs = this.getConnectionTimeoutMs(config);
     const client = await this.withTimeout(
       this.ensureConnected(name),
@@ -2247,6 +2249,7 @@ export class SSHConnectionManager {
       directory,
       timeout,
       key,
+      sudo,
     );
   }
 
@@ -2257,6 +2260,7 @@ export class SSHConnectionManager {
     directory: string | undefined,
     timeout: number,
     key: string,
+    sudo?: ReturnType<typeof prepareSudo>,
   ): Promise<string> {
     let commandToRun = directory
       ? `cd -- ${shellQuote(directory)} && ${cmdString}`
@@ -2283,8 +2287,8 @@ export class SSHConnectionManager {
       };
 
       client.exec(
-        commandToRun,
-        { pty: config.pty !== undefined ? config.pty : true },
+        sudo?.command ?? commandToRun,
+        { pty: sudo ? false : (config.pty ?? true) },
         (err: Error | undefined, stream: ClientChannel) => {
           if (openTimeoutId) {
             clearTimeout(openTimeoutId);
@@ -2315,6 +2319,10 @@ export class SSHConnectionManager {
 
           let data = "";
           let errorData = "";
+          let passwordSent = false;
+          const safeOutput = (text: string) => sudo
+            ? text.replaceAll(sudo.prompt, "").replaceAll(sudo.password, "******")
+            : text;
           let exitCode: number | undefined;
           let exitSignal: string | undefined;
           let capturedBytes = 0;
@@ -2352,8 +2360,8 @@ export class SSHConnectionManager {
               } catch {
                 // Ignore close errors while aborting an oversized command.
               }
-              const stdout = data.trimEnd();
-              const stderr = errorData.trimEnd();
+              const stdout = safeOutput(data).trimEnd();
+              const stderr = safeOutput(errorData).trimEnd();
               reject(
                 new ToolError(
                   "OUTPUT_LIMIT_EXCEEDED",
@@ -2372,6 +2380,11 @@ export class SSHConnectionManager {
             capturedBytes += chunk.length;
             if (isStderr) {
               errorData += stderrDecoder.write(chunk);
+              // 仅对本次 sudo 的随机提示应答一次。免密执行时不写入密码。
+              if (sudo && !passwordSent && errorData.endsWith(sudo.prompt)) {
+                passwordSent = true;
+                stream.end(sudo.password + "\n");
+              }
             } else {
               data += stdoutDecoder.write(chunk);
             }
@@ -2404,8 +2417,8 @@ export class SSHConnectionManager {
             }
 
             // Flush any trailing incomplete multi-byte sequence.
-            const stdout = (data + stdoutDecoder.end()).trimEnd();
-            const stderr = (errorData + stderrDecoder.end()).trimEnd();
+            const stdout = safeOutput((data + stdoutDecoder.end())).trimEnd();
+            const stderr = safeOutput((errorData + stderrDecoder.end())).trimEnd();
 
             const hasNonZeroExitCode =
               exitCode !== undefined && exitCode !== 0;
@@ -2456,8 +2469,8 @@ export class SSHConnectionManager {
             // Settle before touching the channel: a channel that emits "close"
             // synchronously must not turn the timeout into an empty success.
             settled = true;
-            const stdout = data.trimEnd();
-            const stderr = errorData.trimEnd();
+            const stdout = safeOutput(data).trimEnd();
+            const stderr = safeOutput(errorData).trimEnd();
 
             try {
               stream.close();
