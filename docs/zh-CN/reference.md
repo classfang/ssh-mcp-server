@@ -19,6 +19,22 @@
 - 默认查找实际主机名或 IP，非 22 端口使用 `[host]:port`。支持明确主机名列表和 OpenSSH 哈希条目，不支持通配符授权或主机证书 CA。
 - 单机参数和 `config add` 可用 `--host-key-fingerprint`，JSON 或多机配置为每台主机设置 `hostKeyFingerprint`。填入完整的 `SHA256:` 指纹，不带末尾的 `=`。指定后只信任该指纹，失配时不会回退到文件。轮换主机密钥时请重新核验后更新配置。
 
+### 首次验证主机
+
+用运行 MCP 的同一账户打开终端，使用与 MCP 配置一致的主机地址和端口。默认端口用 `ssh ops@192.0.2.10`，如果端口是 2222，则用 `ssh -p 2222 ops@192.0.2.10`。请替换示例中的用户名、地址和端口。
+
+首次连接时，[OpenSSH](https://man.openbsd.org/ssh.1#VERIFYING_HOST_KEYS) 可能在终端显示以下提示。MCP 客户端不会代你确认。
+
+```text
+The authenticity of host '192.0.2.10 (192.0.2.10)' can't be established.
+ED25519 key fingerprint is SHA256:...
+Are you sure you want to continue connecting (yes/no/[fingerprint])?
+```
+
+1. 将终端显示的完整指纹与管理员提供的指纹或可信服务器控制台上的指纹核对。如果不一致或无法确认，输入 `no` 并停止连接。
+2. 确认一致后输入 `yes`，OpenSSH 会将主机公钥保存到 `~/.ssh/known_hosts`。
+3. 登录成功后输入 `exit` 退出，再回到 MCP 客户端重试。
+
 ## SFTP 路径限制
 
 配置 `allowedRemotePaths` 时请填写真实目录。服务端须支持 REALPATH 和 LSTAT。已有目标校验真实路径，新建目标校验真实父目录，拒绝向末级符号链接写入。目录递归同样受限。校验与打开文件是分开的操作，若其他进程能同时替换目录，请在服务端通过专用账户、权限或 chroot 隔离。该限制仅适用于 SFTP，不限制远程命令。

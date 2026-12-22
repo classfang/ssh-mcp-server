@@ -25,7 +25,7 @@ Run this as the account that starts MCP. Replace the username, hostname and key 
 ssh -i ~/.ssh/id_ed25519 ops@server.example.com
 ```
 
-On first use, verify the fingerprint with your administrator before accepting it, then exit SSH. **Since 2.0**, the server checks `~/.ssh/known_hosts` by default. Password logins also require a trusted host key. Alternatively, [pin a verified fingerprint](docs/en/reference.md#host-keys).
+On first use, verify the fingerprint with your administrator before accepting it, then exit SSH. **Since 2.0**, the server checks `~/.ssh/known_hosts` by default. For password logins, you also need to [verify the host](docs/en/reference.md#first-time-host-verification). Alternatively, [pin a verified fingerprint](docs/en/reference.md#host-keys).
 
 ### 2. Add the MCP server
 
@@ -86,9 +86,6 @@ Use [`connectionName`](docs/en/configuration.md#selecting-a-host) to target a sp
 
 [Open an issue](https://github.com/classfang/ssh-mcp-server/issues) with reproduction steps. Remove credentials from logs and configuration files before sharing them.
 
-<details>
-<summary>Star history</summary>
+## Star history
 
 [![Star History](https://api.star-history.com/svg?repos=classfang/ssh-mcp-server&type=Date)](https://www.star-history.com/#classfang/ssh-mcp-server&Date)
-
-</details>

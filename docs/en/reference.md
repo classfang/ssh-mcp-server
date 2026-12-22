@@ -19,6 +19,22 @@ Obtain the host key fingerprint from the administrator or run `ssh-keygen -lf /e
 - The default lookup uses the actual hostname or IP and `[host]:port` for nonstandard ports. Exact name lists and OpenSSH hashed names are supported. Wildcard grants and host certificate authorities are unsupported.
 - Use `--host-key-fingerprint` for one host or with `config add`. For JSON and multiple connections, set `hostKeyFingerprint` per host. Include the `SHA256:` prefix and omit trailing `=` padding. An explicit pin replaces file lookup. Verify a rotated key independently before updating it.
 
+### First-time host verification
+
+Run [OpenSSH](https://man.openbsd.org/ssh.1#VERIFYING_HOST_KEYS) as the account that runs MCP. Use the same host and port as your MCP configuration. For example, run `ssh ops@192.0.2.10` on port 22 or `ssh -p 2222 ops@192.0.2.10` on port 2222. Replace the example values with your own.
+
+On first connection, the SSH terminal may display the following prompt. MCP cannot answer it for you.
+
+```text
+The authenticity of host '192.0.2.10 (192.0.2.10)' can't be established.
+ED25519 key fingerprint is SHA256:...
+Are you sure you want to continue connecting (yes/no/[fingerprint])?
+```
+
+1. Compare the full fingerprint with the one supplied by your administrator or shown on a trusted server console. If it differs or you cannot verify it, enter `no` and stop.
+2. If it matches, enter `yes` to save the key in `~/.ssh/known_hosts`.
+3. Complete login, type `exit`, then retry the connection in your MCP client.
+
 ## SFTP paths
 
 Use canonical directories in `allowedRemotePaths`. The server must support REALPATH and LSTAT. Existing targets and parents of new targets are checked, including during recursive transfers. Writes to final symlinks are refused. Checking a path and opening it are separate operations. If other processes can replace directories concurrently, enforce isolation with server permissions, a dedicated account or chroot. These checks apply only to SFTP and do not restrict shell commands.

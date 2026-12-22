@@ -25,7 +25,7 @@
 ssh -i ~/.ssh/id_ed25519 ops@server.example.com
 ```
 
-首次连接时，先向管理员核对指纹，再确认保存并退出 SSH。**从 2.0 起**，服务默认检查 `~/.ssh/known_hosts`。如果只有 IP、用户名和密码，还需先验证主机，或[指定可信指纹](docs/zh-CN/reference.md#主机密钥)。
+首次连接时，先向管理员核对指纹，再确认保存并退出 SSH。**从 2.0 起**，服务默认检查 `~/.ssh/known_hosts`。如果只有 IP、用户名和密码，还需先[验证主机](docs/zh-CN/reference.md#首次验证主机)，或[指定可信指纹](docs/zh-CN/reference.md#主机密钥)。
 
 ### 2. 添加 MCP 服务
 
@@ -88,9 +88,6 @@ ssh -i ~/.ssh/id_ed25519 ops@server.example.com
 
 <img src="images/wechat.jpg" alt="微信群二维码" width="180">
 
-<details>
-<summary>Star 历史</summary>
+## Star 历史
 
 [![Star History](https://api.star-history.com/svg?repos=classfang/ssh-mcp-server&type=Date)](https://www.star-history.com/#classfang/ssh-mcp-server&Date)
-
-</details>
