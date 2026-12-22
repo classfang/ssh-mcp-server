@@ -3,7 +3,7 @@ import { SSHConfig, SshConnectionConfigMap, ParsedArgs, McpTransport } from "../
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { lookupSshConfig } from "../utils/ssh-config-parser.js";
+import { findDefaultAgent, lookupSshConfig } from "../utils/ssh-config-parser.js";
 import { normalizeRemotePath as normalizeAbsoluteRemotePath } from "../utils/remote-path.js";
 import { decryptJson, isEncryptedBuffer, resolveKeyMaterial } from "../utils/config-crypto.js";
 
@@ -167,6 +167,7 @@ export class CommandLineParser {
         password: { type: "string", short: "w" },
         privateKey: { type: "string", short: "k" },
         passphrase: { type: "string", short: "P" },
+        "forward-agent": { type: "string" },
         agent: { type: "string", short: "a" },
         whitelist: { type: "string", short: "W" },
         blacklist: { type: "string", short: "B" },
@@ -401,6 +402,7 @@ export class CommandLineParser {
             privateKey: effectivePrivateKey,
             privateKeyFallbacks,
             agent: resolvedAgent,
+            forwardAgent: sshConfigEntry?.forwardAgent,
           });
         }
 
@@ -478,6 +480,7 @@ export class CommandLineParser {
           privateKeyFallbacks: defaultPrivateKeys.slice(1),
           passphrase,
           agent: resolvedAgent,
+          forwardAgent: sshConfigEntry?.forwardAgent,
           proxy: values.proxy,
           socksProxy: values.socksProxy,
           pty,
@@ -522,6 +525,16 @@ export class CommandLineParser {
       targets[0].hostKeyFingerprint = fingerprint;
     }
     for (const config of Object.values(configMap)) {
+      const forwarding = values["forward-agent"] ?? config.forwardAgent;
+      if (forwarding !== undefined) {
+        if (![true, false, "true", "false"].includes(forwarding)) {
+          throw new Error("forwardAgent must be true or false");
+        }
+        config.forwardAgent = forwarding === true || forwarding === "true";
+        if (config.forwardAgent && !config.agent && !findDefaultAgent()) {
+          throw new Error("ForwardAgent requires --agent or SSH_AUTH_SOCK");
+        }
+      }
       const pin = config.hostKeyFingerprint;
       if (pin !== undefined && (typeof pin !== "string" || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(pin))) {
         throw new Error("Invalid hostKeyFingerprint: expected SSH SHA256 fingerprint");
@@ -602,6 +615,7 @@ export class CommandLineParser {
         : undefined,
       passphrase: config.passphrase || process.env.SSH_MCP_PASSPHRASE,
       agent: config.agent,
+      forwardAgent: config.forwardAgent,
       algorithms: config.algorithms,
       proxy: config.proxy,
       socksProxy: config.socksProxy,
@@ -736,19 +750,4 @@ function findDefaultIdentityFiles(): string[] {
   return defaultNames
     .map((name) => path.join(sshDir, name))
     .filter((candidate) => fs.existsSync(candidate));
-}
-
-/**
- * 在未显式指定认证方式时寻找默认的 SSH agent：
- * - 各平台都优先使用 SSH_AUTH_SOCK 环境变量
- * - Windows 上额外检查 OpenSSH Authentication Agent 的命名管道
- */
-function findDefaultAgent(): string | undefined {
-  if (process.env.SSH_AUTH_SOCK) {
-    return process.env.SSH_AUTH_SOCK;
-  }
-  if (process.platform === "win32" && fs.existsSync("\\\\.\\pipe\\openssh-ssh-agent")) {
-    return "\\\\.\\pipe\\openssh-ssh-agent";
-  }
-  return undefined;
 }

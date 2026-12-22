@@ -7,6 +7,7 @@ interface SshConfigEntry {
   user?: string;
   port?: number;
   identityFile?: string;
+  forwardAgent?: boolean;
 }
 
 interface HostBlock {
@@ -55,6 +56,7 @@ function parseConfigFile(filePath: string, visited: Set<string>): HostBlock[] {
   const lines = content.split('\n');
   const blocks: HostBlock[] = [];
   let currentBlock: HostBlock | null = null;
+  let conditional: boolean = false;
 
   for (let line of lines) {
     // 移除注释和前后空白
@@ -66,24 +68,37 @@ function parseConfigFile(filePath: string, visited: Set<string>): HostBlock[] {
 
     if (!line) continue;
 
+    // 无法求值的 Match 不能把转发授权扩散至整个 Host。
+    if (/^match\s/i.test(line)) {
+      conditional = true;
+      continue;
+    }
+
     // 解析 Include 指令
-    if (line.toLowerCase().startsWith('include ')) {
+    if (/^include\s/i.test(line)) {
+      const scoped: boolean = conditional || currentBlock !== null;
       if (currentBlock) {
         blocks.push(currentBlock);
         currentBlock = null;
       }
+      conditional = scoped;
       const pattern = line.substring(8).trim();
       const includePaths = expandIncludePath(pattern, path.dirname(filePath));
       for (const includePath of includePaths) {
         if (fs.existsSync(includePath)) {
-          blocks.push(...parseConfigFile(includePath, visited));
+          const included = parseConfigFile(includePath, visited);
+          if (scoped) {
+            for (const block of included) block.config.delete('forwardagent');
+          }
+          blocks.push(...included);
         }
       }
       continue;
     }
 
     // 解析 Host 行
-    if (line.toLowerCase().startsWith('host ')) {
+    if (/^host\s/i.test(line)) {
+      conditional = false;
       if (currentBlock) {
         blocks.push(currentBlock);
       }
@@ -103,6 +118,8 @@ function parseConfigFile(filePath: string, visited: Set<string>): HostBlock[] {
       };
     }
 
+    if (conditional && /^forwardagent[\s=]/i.test(line)) continue;
+    line = line.replace(/^forwardagent\s*=\s*/i, 'ForwardAgent ');
     const spaceIndex = line.search(/\s/);
     if (spaceIndex !== -1) {
       const key = line.substring(0, spaceIndex).toLowerCase();
@@ -167,6 +184,9 @@ function matchHost(hostAlias: string, blocks: HostBlock[]): SshConfigEntry | nul
     if (!matched) continue;
 
     // first-match-wins：只取第一个匹配到的值
+    if (result.forwardAgent === undefined && block.config.has('forwardagent')) {
+      result.forwardAgent = block.config.get('forwardagent')?.toLowerCase() === 'yes';
+    }
     if (!result.hostName && block.config.has('hostname')) {
       result.hostName = block.config.get('hostname');
     }
@@ -233,4 +253,19 @@ function expandTilde(filePath: string): string {
     return os.homedir();
   }
   return filePath;
+}
+
+/**
+ * 在未显式指定认证方式时寻找默认的 SSH agent：
+ * - 各平台都优先使用 SSH_AUTH_SOCK 环境变量
+ * - Windows 上额外检查 OpenSSH Authentication Agent 的命名管道
+ */
+export function findDefaultAgent(): string | undefined {
+  if (process.env.SSH_AUTH_SOCK) {
+    return process.env.SSH_AUTH_SOCK;
+  }
+  if (process.platform === "win32" && fs.existsSync("\\\\.\\pipe\\openssh-ssh-agent")) {
+    return "\\\\.\\pipe\\openssh-ssh-agent";
+  }
+  return undefined;
 }

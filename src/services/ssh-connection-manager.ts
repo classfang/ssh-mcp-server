@@ -6,6 +6,7 @@ import {
   ServerStatus,
 } from "../models/types.js";
 import { resolveSftpPath } from "../utils/sftp-path.js";
+import { findDefaultAgent } from "../utils/ssh-config-parser.js";
 import { hostVerifier } from "../utils/host-key.js";
 import { Logger } from "../utils/logger.js";
 import { collectSystemStatus } from "../utils/status-collector.js";
@@ -1745,6 +1746,16 @@ export class SSHConnectionManager {
       keepaliveCountMax:
         config.keepaliveCountMax || DEFAULT_KEEPALIVE_COUNT_MAX,
     };
+    if (config.forwardAgent === true) {
+      const socket = config.agent || findDefaultAgent();
+      if (!socket) throw new ToolError("SSH_AUTHENTICATION_MISSING", "ForwardAgent requires an SSH agent");
+      sshConfig.agent = socket;
+      sshConfig.agentForward = true;
+      // 只做转发时，避免 ssh2 将本地 Agent 也用作登录凭据。
+      if (!config.agent && !config.tryKeyboard) {
+        sshConfig.authHandler = ["none", config.privateKey ? "publickey" : "password"];
+      }
+    }
     if (config.algorithms) {
       sshConfig.algorithms = config.algorithms;
     }

@@ -20,6 +20,7 @@ Options:
   -k, --privateKey <path>          SSH private key path for single-host mode
   -P, --passphrase <passphrase>    SSH private key passphrase
   -a, --agent <path>               SSH agent socket path or pageant on Windows
+  --forward-agent <true|false>    Override SSH agent forwarding for configured hosts
   -W, --whitelist <patterns>       Command whitelist regexes, comma-separated
   -B, --blacklist <patterns>       Command blacklist regexes, comma-separated
   --proxy <url>                    Proxy URL (SOCKS5, HTTP, or HTTPS)
