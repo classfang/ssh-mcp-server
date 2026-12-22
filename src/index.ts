@@ -10,6 +10,7 @@ const HELP_TEXT = `Usage: ssh-mcp-server [options] [host port username password]
 Options:
   --config-file <path>             Load SSH server configs from a JSON file (plaintext JSON) or an encrypted store
   --config-key <keyfile|literal>   Key for an encrypted --config-file; falls back to SSH_MCP_CONFIG_KEY, then ~/.ssh-mcp-server.key
+  --host-key-fingerprint <SHA256:...>  Pin one SSH host key (default: ~/.ssh/known_hosts)
   --ssh-config-file <path>         Read host aliases from SSH config (default: ~/.ssh/config)
   --ssh <config>                   Add an SSH config as JSON or legacy key=value pairs (repeatable)
   -h, --host <hosts>               SSH host(s), comma-separated; aliases resolve from SSH config

@@ -22,6 +22,8 @@ English Document | [中文文档](README.md)
 
 ssh-mcp-server is a bridging tool that enables AI assistants and other applications supporting the MCP protocol to execute remote SSH commands through a standardized interface. This allows AI assistants to safely operate remote servers, execute commands, and retrieve results without directly exposing SSH credentials to AI models.
 
+**Upgrade notice** — Verify the server key through a trusted channel before connecting. SSH checks the MCP service account’s `~/.ssh/known_hosts` by default. Unknown hosts, changed keys and unreadable trust files stop the connection before authentication. For a single host, you can pin its key with `--host-key-fingerprint SHA256:…`.
+
 ## ✨ Key Features
 
 - **🔒 Secure Connections**: Supports multiple secure SSH connection methods, including password authentication and private key authentication (with passphrase support)
@@ -724,6 +726,19 @@ Options:
 ```
 
 ## 🛡️ Security Considerations
+
+### SSH host verification
+
+Obtain the host key fingerprint from the administrator or run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256` on a trusted server console. Check the key type negotiated by the client and verify the key before saving it with OpenSSH. Proxied connections verify the destination host.
+
+- The default lookup uses the actual hostname or IP and `[host]:port` for nonstandard ports. Exact name lists and OpenSSH hashed names are supported. Wildcard grants and host certificate authorities are unsupported.
+- Use `--host-key-fingerprint` for one host or with `config add`. For JSON and multiple connections, set `hostKeyFingerprint` per host. Include the `SHA256:` prefix and omit trailing `=` padding. An explicit pin replaces file lookup. Verify a rotated key independently before updating it.
+
+### SFTP path restrictions
+
+Use canonical directories in `allowedRemotePaths`. The server must support REALPATH and LSTAT. Existing targets and parents of new targets are checked, including during recursive transfers. Writes to final symlinks are refused. Checking a path and opening it are separate operations. If other processes can replace directories concurrently, enforce isolation with server permissions, a dedicated account or chroot. These checks apply only to SFTP and do not restrict shell commands.
+
+### Additional precautions
 
 This server provides powerful capabilities to execute commands and transfer files on remote servers. To ensure it is used securely, please consider the following:
 

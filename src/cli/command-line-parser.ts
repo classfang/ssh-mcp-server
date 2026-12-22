@@ -156,6 +156,7 @@ export class CommandLineParser {
       args: process.argv.slice(2),
       options: {
         "config-file": { type: "string" },
+        "host-key-fingerprint": { type: "string" },
         "config-key": { type: "string" },
         "ssh-config-file": { type: "string" },
         ssh: { type: "string", multiple: true },
@@ -512,6 +513,20 @@ export class CommandLineParser {
       }
     }
 
+    const fingerprint = values["host-key-fingerprint"];
+    if (fingerprint !== undefined) {
+      const targets = Object.values(configMap);
+      if (targets.length !== 1 || targets[0].hostKeyFingerprint !== undefined) {
+        throw new Error("Use a single host key fingerprint per connection");
+      }
+      targets[0].hostKeyFingerprint = fingerprint;
+    }
+    for (const config of Object.values(configMap)) {
+      const pin = config.hostKeyFingerprint;
+      if (pin !== undefined && (typeof pin !== "string" || !/^SHA256:[A-Za-z0-9+/]{43}$/.test(pin))) {
+        throw new Error("Invalid hostKeyFingerprint: expected SSH SHA256 fingerprint");
+      }
+    }
     return {
       configs: configMap,
       preConnect: values["pre-connect"] === true,
@@ -571,6 +586,7 @@ export class CommandLineParser {
     return {
       name: config.name,
       host: config.host,
+      hostKeyFingerprint: config.hostKeyFingerprint,
       port,
       username: config.username || config.user,
       password: config.password,

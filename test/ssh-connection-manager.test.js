@@ -2267,6 +2267,17 @@ describe('SSH Connection Manager', () => {
 
       end() {}
 
+      realpath(p, callback) {
+        callback(undefined, p);
+      }
+
+      lstat(p, callback) {
+        this.stat(p, (err, stats) => {
+          if (err) return callback(Object.assign(err, { code: 2 }));
+          callback(undefined, { ...stats, isSymbolicLink: () => false });
+        });
+      }
+
       dirAttrs() {
         return { size: 0, isFile: () => false, isDirectory: () => true };
       }
@@ -2421,6 +2432,45 @@ describe('SSH Connection Manager', () => {
         assert.strictEqual(error.code, 'REMOTE_PATH_NOT_ALLOWED');
         return true;
       });
+    });
+
+    it('远端白名单校验真实文件和新文件父目录，覆盖读写、上传下载与递归建目录', async (t) => {
+      const { sftp, tempDir } = setupMem({ allowedRemotePaths: ['/srv'] });
+      t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+      const local = path.join(tempDir, 'local');
+      fs.writeFileSync(local, 'data');
+      sftp.dirs.add('/srv');
+      sftp.dirs.add('/srv/link');
+      sftp.realpath = (p, cb) => cb(undefined, p.replace('/srv/link', '/outside'));
+      const denied = { code: 'REMOTE_PATH_NOT_ALLOWED' };
+      await assert.rejects(manager.readFile('/srv/link/a', {}, 'exec'), denied);
+      await assert.rejects(manager.writeFile('/srv/link/new', 'x', {}, 'exec'), denied);
+      await assert.rejects(manager.upload(local, '/srv/link/new', 'exec'), denied);
+      await assert.rejects(manager.download('/srv/link/a', local, 'exec'), denied);
+      const dir = path.join(tempDir, 'dir');
+      fs.mkdirSync(dir);
+      await assert.rejects(manager.upload(dir, '/srv/link/newdir', 'exec'), denied);
+      assert.deepEqual(sftp.mkdirCalls, []);
+      assert.equal(sftp.files.size, 0);
+      assert.equal(fs.readFileSync(local, 'utf8'), 'data');
+      await manager.writeFile('/srv/new', 'ok', {}, 'exec');
+      assert.match(await manager.readFile('/srv/new', {}, 'exec'), /ok$/);
+    });
+
+    it('拒绝悬空链接和无法校验的路径，保留正常 Windows 新建文件', async (t) => {
+      const { sftp, tempDir } = setupMem({ allowedRemotePaths: ['C:/allowed'] });
+      t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+      const write = () => manager.writeFile('C:/allowed/new', 'ok', {}, 'exec');
+      const denied = { code: 'REMOTE_PATH_NOT_ALLOWED' };
+      sftp.realpath = (p, cb) => cb(undefined, '/' + p);
+      await write();
+      assert.equal(sftp.files.get('C:/allowed/new').toString(), 'ok');
+      sftp.lstat = (p, cb) => cb(undefined, { isSymbolicLink: () => true });
+      await assert.rejects(write(), denied);
+      sftp.lstat = (p, cb) => cb(Object.assign(new Error('denied'), { code: 3 }));
+      await assert.rejects(write(), denied);
+      sftp.realpath = (p, cb) => cb(new Error('unsupported'));
+      await assert.rejects(manager.readFile('C:/allowed/new', {}, 'exec'), denied);
     });
 
     it('writeFile 覆盖、追加，并原样保存引号、$ 与中文内容', async () => {

@@ -5,6 +5,8 @@ import {
   SshConnectionConfigMap,
   ServerStatus,
 } from "../models/types.js";
+import { resolveSftpPath } from "../utils/sftp-path.js";
+import { hostVerifier } from "../utils/host-key.js";
 import { Logger } from "../utils/logger.js";
 import { collectSystemStatus } from "../utils/status-collector.js";
 import { ToolError } from "../utils/tool-error.js";
@@ -561,6 +563,23 @@ export class SSHConnectionManager {
     return this.runCommandInternal(cmdString, directory, name, options);
   }
 
+  private async checkedSftpPath(
+    sftp: SFTPWrapper,
+    file: string,
+    name: string | undefined,
+    creating: boolean,
+  ): Promise<string> {
+    const config = this.getConfig(name);
+    if (!config.allowedRemotePaths?.length) return file;
+    const timeout = this.getSftpTimeoutMs(config);
+    return this.withTimeout(
+      resolveSftpPath(sftp, file, config.allowedRemotePaths, creating),
+      timeout,
+      () => this.invalidateConnection(name || this.defaultName),
+      `SFTP path verification timed out after ${timeout}ms`,
+    );
+  }
+
   /**
    * Upload file
    */
@@ -724,7 +743,7 @@ export class SSHConnectionManager {
     }
 
     const validatedLocalPath = this.validateLocalPath(localPath, name, "read");
-    const validatedRemotePath = this.validateRemotePath(remotePath, name);
+    let validatedRemotePath = this.validateRemotePath(remotePath, name);
 
     const localStats = await fs.promises
       .stat(validatedLocalPath)
@@ -743,6 +762,7 @@ export class SSHConnectionManager {
     );
 
     try {
+      validatedRemotePath = await this.checkedSftpPath(sftp, validatedRemotePath, name, true);
       const localSize = await this.getLocalSizeForFastTransfer(
         validatedLocalPath,
       );
@@ -782,7 +802,7 @@ export class SSHConnectionManager {
       }
       return "File uploaded successfully";
     } catch (error) {
-      if (error instanceof ToolError && error.code === "OPERATION_TIMEOUT") {
+      if (error instanceof ToolError) {
         throw error;
       }
       if (this.errorPathMatches(error, validatedLocalPath)) {
@@ -821,7 +841,7 @@ export class SSHConnectionManager {
     }
 
     const validatedLocalPath = this.validateLocalPath(localPath, name, "write");
-    const validatedRemotePath = this.validateRemotePath(remotePath, name);
+    let validatedRemotePath = this.validateRemotePath(remotePath, name);
     const client = await this.ensureConnected(name);
     const sftpTimeoutMs = this.getSftpTimeoutMs(config);
     const sftp = await this.withTimeout(
@@ -835,6 +855,7 @@ export class SSHConnectionManager {
       .slice(2)}`;
 
     try {
+      validatedRemotePath = await this.checkedSftpPath(sftp, validatedRemotePath, name, false);
       const remoteStats = await this.statRemote(sftp, validatedRemotePath).catch(
         () => undefined,
       );
@@ -955,12 +976,13 @@ export class SSHConnectionManager {
     options: { offset?: number; length?: number } = {},
     name?: string,
   ): Promise<string> {
-    const validatedRemotePath = this.validateRemotePath(remotePath, name);
+    let validatedRemotePath = this.validateRemotePath(remotePath, name);
     const { sftp, key, timeoutMs } = await this.openSftpFor(name);
     const offset = options.offset ?? 0;
     const length = options.length ?? DEFAULT_READ_FILE_BYTES;
 
     try {
+      validatedRemotePath = await this.checkedSftpPath(sftp, validatedRemotePath, name, false);
       const stats = await this.withTimeout(
         this.statRemote(sftp, validatedRemotePath),
         timeoutMs,
@@ -1035,11 +1057,12 @@ export class SSHConnectionManager {
     options: { append?: boolean; mode?: number } = {},
     name?: string,
   ): Promise<string> {
-    const validatedRemotePath = this.validateRemotePath(remotePath, name);
+    let validatedRemotePath = this.validateRemotePath(remotePath, name);
     const { sftp, key, timeoutMs } = await this.openSftpFor(name);
     const data = Buffer.from(content, "utf8");
 
     try {
+      validatedRemotePath = await this.checkedSftpPath(sftp, validatedRemotePath, name, true);
       await this.withTimeout(
         pipeline(
           Readable.from([data]),
@@ -1135,7 +1158,9 @@ export class SSHConnectionManager {
     const { sftp, key, timeoutMs } = await this.openSftpFor(name);
     try {
       for (const dir of dirs) {
-        const validatedDir = this.validateRemotePath(dir, name);
+        const validatedDir = await this.checkedSftpPath(
+          sftp, this.validateRemotePath(dir, name), name, true,
+        );
         await this.withTimeout(
           this.mkdirRemote(sftp, validatedDir),
           timeoutMs,
@@ -1189,6 +1214,7 @@ export class SSHConnectionManager {
     const timeoutMs = this.getSftpTimeoutMs(this.getConfig(name));
 
     const walk = async (remote: string, local: string): Promise<void> => {
+      remote = await this.checkedSftpPath(sftp, this.validateRemotePath(remote, name), name, false);
       const entries = await this.withTimeout(
         this.readdirRemote(sftp, remote),
         timeoutMs,
@@ -1708,6 +1734,7 @@ export class SSHConnectionManager {
     config: SSHConfig,
   ): Promise<SshClientConfig> {
     const sshConfig: SshClientConfig = {
+      hostVerifier: hostVerifier(config),
       host: config.host,
       port: config.port,
       username: config.username,

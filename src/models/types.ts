@@ -6,6 +6,7 @@ import type { Algorithms } from "ssh2";
 export interface SSHConfig {
   name?: string; // Connection name, optional, compatible with single connection
   host: string;
+  hostKeyFingerprint?: string; // 固定的 OpenSSH SHA256 主机公钥指纹
   port: number;
   username: string;
   password?: string;

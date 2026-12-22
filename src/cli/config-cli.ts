@@ -34,7 +34,7 @@ Actions:
           Create an empty encrypted store. Generates a key at --key (or
           ~/.ssh-mcp-server.key) if it does not exist yet.
   add     --file <store.enc> --name <name> --host <host> --username <user>
-          [--port <22>] [--password <pw>] [--privateKey <path>]
+          [--port <22>] [--host-key-fingerprint <SHA256:...>] [--password <pw>] [--privateKey <path>]
           [--passphrase <phrase>] [--force]
           Add a connection. --force overwrites an existing name. When
           --password is omitted and stdin is a TTY, you are prompted
@@ -179,6 +179,7 @@ export async function runConfigCli(argv: string[]): Promise<number> {
         key: { type: "string" },
         name: { type: "string" },
         host: { type: "string" },
+        "host-key-fingerprint": { type: "string" },
         port: { type: "string" },
         username: { type: "string" },
         password: { type: "string" },
@@ -211,6 +212,7 @@ export async function runConfigCli(argv: string[]): Promise<number> {
     const entry: StoreEntry = {
       name: values.name,
       host: values.host,
+      hostKeyFingerprint: values["host-key-fingerprint"],
       port,
       username: values.username,
     };
