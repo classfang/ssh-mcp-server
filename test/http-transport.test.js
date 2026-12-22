@@ -213,6 +213,8 @@ describe('MCP HTTP transport', () => {
       const names = tools.json?.result?.tools?.map((tool) => tool.name);
       assert.ok(names?.includes('execute-command'), tools.text);
 
+      const bare = await postJson(endpoint, { jsonrpc: '2.0', id: 4, method: 'server/discover' });
+      assert.ok(bare.json?.result?.supportedVersions?.includes('2026-07-28'), bare.text);
       const _meta = {
         'io.modelcontextprotocol/protocolVersion': '2026-07-28',
         'io.modelcontextprotocol/clientCapabilities': {},

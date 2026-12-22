@@ -164,12 +164,17 @@ describe('MCP server lifecycle', () => {
         'io.modelcontextprotocol/clientInfo': { name: 'test', version: '1' },
       };
       for (const [id, method] of [[1, 'server/discover'], [2, 'tools/list']]) {
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { _meta } }) + '\n');
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: id === 1 ? {} : { _meta } }) + '\n');
         const reply = JSON.parse(await waitForOutput(child.stdout, /\n/));
         assert.ok(reply.result, JSON.stringify(reply.error));
         if (id === 1) assert.ok(reply.result.supportedVersions.includes('2026-07-28'));
         else assert.ok(reply.result.tools.some(tool => tool.name === 'execute-command'));
       }
+      _meta['io.modelcontextprotocol/protocolVersion'] = '1999-01-01';
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: { _meta } }) + '\n');
+      const { error } = JSON.parse(await waitForOutput(child.stdout, /\n/));
+      assert.equal(error.code, -32022);
+      assert.deepEqual(error.data.supported, ['2026-07-28']);
     } finally {
       closeInput();
       child.kill('SIGKILL');

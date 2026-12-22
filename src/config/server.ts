@@ -19,3 +19,9 @@ export const SERVER_CONFIG = {
   name: "ssh-mcp-server",
   version: readPackageVersion(),
 };
+
+// 仅用于客户端尚未声明协议版本的发现请求。
+export const DISCOVERY_META = {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientCapabilities": {},
+};

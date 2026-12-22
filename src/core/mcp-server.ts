@@ -1,12 +1,44 @@
-import { McpServer } from "@modelcontextprotocol/server";
-import { serveStdio, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
+import { McpServer, UnsupportedProtocolVersionError, PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
+import { serveStdio, StdioServerTransport, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import { SSHConnectionManager } from "../services/ssh-connection-manager.js";
 import { CommandLineParser } from "../cli/command-line-parser.js";
 import { Logger } from "../utils/logger.js";
 import { registerAllTools } from "../tools/index.js";
-import { SERVER_CONFIG } from "../config/server.js";
+import { DISCOVERY_META, SERVER_CONFIG } from "../config/server.js";
 import { isLoopbackHost, McpHttpServer } from "./http-server.js";
 import type { ParsedArgs } from "../models/types.js";
+
+// 握手后 SDK 会复用已协商的版本，仍需逐条检查客户端显式声明的版本。
+class DiscoveryTransport extends StdioServerTransport {
+  override start(): Promise<void> {
+    const receive = this.onmessage;
+    this.onmessage = message => {
+      if ("method" in message && "id" in message) {
+        const requested = message.params?._meta?.[PROTOCOL_VERSION_META_KEY];
+        if (typeof requested === "string" && requested !== "2026-07-28") {
+          const error = new UnsupportedProtocolVersionError({ requested, supported: ["2026-07-28"] });
+          void this.send({ jsonrpc: "2.0", id: message.id, error: {
+            code: error.code, message: error.message, data: error.data,
+          } }).catch(error => this.onerror?.(error));
+          return;
+        }
+        if (message.method === "server/discover" && message.params?._meta === undefined) {
+          receive?.({ ...message, params: { ...message.params, _meta: DISCOVERY_META } });
+          return;
+        }
+        // 工具列表一次返回全部内容，不会签发分页游标。
+        if (message.method === "tools/list" && message.params?.cursor !== undefined) {
+          void this.send({ jsonrpc: "2.0", id: message.id,
+            error: { code: -32602, message: "Unknown tools/list cursor" },
+          }).catch(error => this.onerror?.(error));
+          return;
+        }
+      }
+      receive?.(message);
+    };
+    return super.start();
+  }
+}
 
 /**
  * MCP Server class
@@ -148,7 +180,7 @@ export class SshMcpServer {
       const endpoint = await this.httpServer.listen();
       Logger.log(`MCP HTTP server listening on ${endpoint}`);
     } else {
-      this.server = serveStdio(() => this.createMcpServer(), { legacy: "serve" });
+      this.server = serveStdio(() => this.createMcpServer(), { legacy: "serve", transport: new DiscoveryTransport() });
       Logger.log("MCP server connection established");
     }
 

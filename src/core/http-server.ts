@@ -4,6 +4,7 @@ import type { Socket } from "node:net";
 import { McpServer, createMcpHandler, isLegacyRequest, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import type { HttpListenConfig } from "../models/types.js";
+import { DISCOVERY_META } from "../config/server.js";
 import { Logger } from "../utils/logger.js";
 
 const JSON_RPC_HEADERS = {
@@ -103,7 +104,17 @@ export class McpHttpServer {
     this.handler = createMcpHandler(createMcpServer, { legacy: "reject", responseMode: "json", onerror });
     this.dispatch = toNodeHandler({
       fetch: async (request) => {
-        if (!await isLegacyRequest(request)) return this.handler.fetch(request);
+        // 使用同一份已解析的请求体分流，格式错误时交回 SDK 生成协议错误。
+        const parsedBody = request.method === "POST"
+          ? await request.clone().json().catch(() => undefined)
+          : undefined;
+        if (parsedBody?.method === "server/discover" && parsedBody.params?._meta === undefined &&
+            !request.headers.has("MCP-Protocol-Version")) {
+          parsedBody.params = { ...parsedBody.params, _meta: DISCOVERY_META };
+          request.headers.set("MCP-Protocol-Version", DISCOVERY_META["io.modelcontextprotocol/protocolVersion"]);
+          if (!request.headers.has("Mcp-Method")) request.headers.set("Mcp-Method", "server/discover");
+        }
+        if (!await isLegacyRequest(request, parsedBody)) return this.handler.fetch(request, { parsedBody });
         // SDK 默认的旧版回退返回 SSE，已有客户端依赖单次 JSON 响应。
         const server = createMcpServer();
         const transport = new WebStandardStreamableHTTPServerTransport({
@@ -112,7 +123,7 @@ export class McpHttpServer {
         });
         try {
           await server.connect(transport);
-          return await transport.handleRequest(request);
+          return await transport.handleRequest(request, { parsedBody });
         } finally {
           await server.close();
         }
