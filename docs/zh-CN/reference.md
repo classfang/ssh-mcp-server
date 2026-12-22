@@ -1,0 +1,111 @@
+[返回首页](../../README.md) · [English](../en/reference.md)
+
+# 部署与安全参考
+
+从 1.x 升级时，先确认 Node.js 版本和主机密钥，再检查远端目录权限。
+
+[运行环境与协议](#运行环境与协议) · [主机密钥](#主机密钥) · [SFTP 路径限制](#sftp-路径限制) · [HTTP 接入](#http-接入) · [部署检查](#部署检查) · [命令行参数](#命令行参数)
+
+## 运行环境与协议
+
+需要 Node.js 20 或更高版本。stdio 和 Streamable HTTP 支持 MCP 2026-07-28，旧版客户端仍可使用 `initialize`。新版客户端应使用 SDK 发送带协议版本、客户端信息和能力声明的 `server/discover` 请求。
+
+## 主机密钥
+
+默认读取运行 MCP 的账户下的 `~/.ssh/known_hosts`。主机未知、密钥不匹配或文件不可读时，连接会在用户认证前终止。
+
+通过服务器控制台或管理员获取主机公钥指纹。例如，在可信服务器控制台执行 `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256`。请核对实际协商的密钥类型，再用 OpenSSH 建立已验证的记录。代理连接也校验最终目标主机。
+
+- 默认查找实际主机名或 IP，非 22 端口使用 `[host]:port`。支持明确主机名列表和 OpenSSH 哈希条目，不支持通配符授权或主机证书 CA。
+- 单机参数和 `config add` 可用 `--host-key-fingerprint`，JSON 或多机配置为每台主机设置 `hostKeyFingerprint`。填入完整的 `SHA256:` 指纹，不带末尾的 `=`。指定后只信任该指纹，失配时不会回退到文件。轮换主机密钥时请重新核验后更新配置。
+
+## SFTP 路径限制
+
+配置 `allowedRemotePaths` 时请填写真实目录。服务端须支持 REALPATH 和 LSTAT。已有目标校验真实路径，新建目标校验真实父目录，拒绝向末级符号链接写入。目录递归同样受限。校验与打开文件是分开的操作，若其他进程能同时替换目录，请在服务端通过专用账户、权限或 chroot 隔离。该限制仅适用于 SFTP，不限制远程命令。
+
+## HTTP 接入
+
+进程默认使用 stdio，现有 `command` / `args` 配置保持可用。需要客户端通过 URL 连接时，用 `--mcp-transport http` 把同一进程跑成 MCP Streamable HTTP 服务，端点默认是 `http://127.0.0.1:3000/mcp`。
+
+先在本机启动服务。令牌放在环境变量里，避免出现在进程参数中：
+
+```bash
+export SSH_MCP_HTTP_TOKEN='replace-with-a-long-random-token'
+npx -y @fangjunjie/ssh-mcp-server \
+  --mcp-transport http \
+  --http-host 127.0.0.1 \
+  --http-port 3000 \
+  --host 192.0.2.10 \
+  --port 22 \
+  --username ops \
+  --privateKey ~/.ssh/id_rsa
+```
+
+MCP 客户端配置 URL：
+
+```json
+{
+  "mcpServers": {
+    "ssh-mcp-server": {
+      "url": "http://127.0.0.1:3000/mcp",
+      "headers": {
+        "Authorization": "Bearer replace-with-a-long-random-token"
+      }
+    }
+  }
+}
+```
+
+`--http-token` 与 `SSH_MCP_HTTP_TOKEN` 同时设置时，以命令行参数为准。未设置令牌时只建议绑定 `127.0.0.1`。监听 `0.0.0.0` 或其他非本机地址时，任何能访问该端口的客户端都可以执行远程命令，启动日志会给出警告。
+
+## 部署检查
+
+- **命令白名单**：*强烈建议* 使用 `--whitelist` 选项来限制可执行的命令集合。如果没有白名单，任何命令都可以在远程服务器上执行，这可能带来重大的安全风险。
+- **私钥安全**：服务器会将 SSH 私钥读入内存。请确保运行 `ssh-mcp-server` 的机器是安全的。不要将服务器暴露给不受信任的网络。
+- **HTTP 端点**：HTTP 模式默认只监听 `127.0.0.1`。对外网卡监听时请配置 `--http-token` 或 `SSH_MCP_HTTP_TOKEN`。令牌相当于远程命令执行的钥匙，使用长随机字符串，并优先放在环境变量中。
+- **拒绝服务攻击 (DoS)**：服务器没有内置的速率限制。攻击者可能通过向服务器发送大量连接请求或大文件传输来发起 DoS 攻击。建议在具有速率限制功能的防火墙或反向代理后面运行服务器。
+- **路径遍历**：服务器内置了对本地文件系统路径遍历攻击的保护。但是，仍然需要注意在 `upload` 和 `download` 命令中使用的路径。
+- **本地传输范围**：默认仅允许访问当前工作目录。只有在明确可信时，才建议通过 `--allowed-local-paths` 或配置文件中的 `allowedLocalPaths` 放宽范围。
+- **远端传输范围**：SFTP upload/download 接受 POSIX 绝对路径（如 `/var/log/app.log`）和 Windows 盘符绝对路径（如 `C:/Users/foo/bar.txt`，自动归一化为正斜杠）。未配置 `allowedRemotePaths`（或 `--allowed-remote-paths`）时，任意远端路径都允许，但启动时会打印警告。强烈建议显式配置 `allowedRemotePaths` 白名单，避免模型被 prompt 注入后读写 `~/.ssh/authorized_keys`、`/etc/sshd_config` 之类敏感文件。
+
+## 命令行参数
+
+```bash
+npx -y @fangjunjie/ssh-mcp-server --help
+```
+
+```text
+选项:
+  --config-file       连接配置文件（JSON 或加密存储）
+  --config-key        加密存储密钥文件路径或密钥
+  --host-key-fingerprint  单台主机的 SHA256 指纹
+  --forward-agent <true|false>  是否转发 SSH Agent
+  --ssh-config-file   SSH 配置文件路径（默认: ~/.ssh/config）
+  --ssh               SSH 连接配置（可以是 JSON 字符串或旧格式）
+  -h, --host          SSH 服务器主机地址或 SSH 配置中的别名（逗号分隔多值进入多连接模式）
+  -p, --port          SSH 服务器端口
+  -u, --username      SSH 用户名
+  -w, --password      SSH 密码
+  -k, --privateKey    SSH 私钥文件路径
+  -P, --passphrase    私钥密码（如果有的话）
+  -a, --agent         SSH agent socket 路径
+  --try-keyboard      启用键盘交互式认证以支持 2FA/MFA（默认: false）
+  -W, --whitelist     命令白名单，以逗号分隔的正则表达式
+  -B, --blacklist     命令黑名单，以逗号分隔的正则表达式
+  --proxy             代理地址，支持 SOCKS5、HTTP 和 HTTPS
+  -s, --socksProxy    旧版 SOCKS5 代理地址（兼容参数）
+  --allowed-local-paths   upload/download 允许访问的额外本地路径，逗号分隔
+  --allowed-remote-paths  SFTP upload/download 允许访问的远端路径（POSIX 绝对路径或 Windows 盘符绝对路径，如 /var/log 或 C:/Users），逗号分隔
+  --transport-mode    SSH transport 模式: exec 或 shell（默认: exec）
+  --shell-ready-timeout   shell 就绪探测超时，单位毫秒（默认: 10000）
+  --command-template  命令模板；shell 参数用 <quotedCommand>，原样插入用 <command>
+  --pty <true|false>  为命令执行分配伪终端（默认: true）
+  --pre-connect       启动时预连接所有配置的 SSH 服务器
+  --mcp-transport     MCP 客户端传输：stdio 或 http（默认: stdio）
+  --http-host         HTTP 监听地址（默认: 127.0.0.1）
+  --http-port         HTTP 监听端口（默认: 3000，0 表示由系统分配）
+  --http-path         HTTP 端点路径（默认: /mcp）
+  --http-token        HTTP Bearer 令牌；未传时读取环境变量 SSH_MCP_HTTP_TOKEN
+  --version, -v       打印包版本
+  --help              打印帮助信息
+```
