@@ -860,6 +860,8 @@ Host hostb
         '--http-host', '0.0.0.0',
         '--http-port', '0',
         '--http-path', '/ssh/',
+        '--http-allowed-hosts', 'MCP.example:80, [::1]:8443',
+        '--http-allowed-origins', 'https://UI.example:443, http://localhost:8080',
         '--http-token', 'cli-token',
       ];
       const result = CommandLineParser.parseArgs();
@@ -869,8 +871,22 @@ Host hostb
         host: '0.0.0.0',
         port: 0,
         path: '/ssh',
+        allowedHosts: ['mcp.example:80', '[::1]:8443'],
+        allowedOrigins: ['https://ui.example', 'http://localhost:8080'],
         token: 'cli-token',
       });
+    });
+
+    it('拒绝无效的 HTTP 主机和来源配置', () => {
+      for (const [kind, entries] of Object.entries({
+        hosts: ['*', 'https://host', 'a:99999', 'a,', 'user@host'],
+        origins: ['null', '*', 'https://*.example', 'https://a/path', 'file://a', 'https://user@host'],
+      })) {
+        for (const entry of entries) {
+          process.argv = ['node', 'test', ...sshArgs, '--http-allowed-' + kind, entry];
+          assert.throws(() => CommandLineParser.parseArgs(), /Invalid --http-allowed/);
+        }
+      }
     });
 
     it('命令行令牌应覆盖 SSH_MCP_HTTP_TOKEN', () => {

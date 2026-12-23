@@ -105,6 +105,8 @@ export type McpTransport = "stdio" | "http";
  * Streamable HTTP listen configuration
  */
 export interface HttpListenConfig {
+  allowedHosts?: string[];
+  allowedOrigins?: string[];
   host: string;
   port: number;
   path: string;

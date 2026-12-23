@@ -39,16 +39,14 @@ function formatEndpoint(host: string, port: number, httpPath: string): string {
   return `http://${formattedHost}:${port}${httpPath}`;
 }
 
-/**
- * Host header allow-list for a concrete bind address.
- * Wildcard binds (0.0.0.0 / ::) cannot name a single legitimate Host, so protection stays off.
- */
-export function allowedHostHeaders(listenHost: string, port: number): string[] | undefined {
+// 通配监听时使用当前连接的本机地址，不能从客户端请求头推导可信主机。
+export function allowedHostHeaders(listenHost: string, port: number, localAddress?: string): string[] {
   if (listenHost === "0.0.0.0" || listenHost === "::") {
-    return undefined;
+    if (!localAddress) return [];
+    listenHost = localAddress.replace(/^::ffff:(?=\d+\.)/i, "");
   }
 
-  const names = new Set<string>([hostHeaderName(listenHost)]);
+  const names = new Set<string>([hostHeaderName(listenHost.toLowerCase())]);
   if (isLoopbackHost(listenHost)) {
     names.add("127.0.0.1");
     names.add("localhost");
@@ -90,7 +88,6 @@ function writeJson(res: ServerResponse, status: number, body: unknown): void {
 export class McpHttpServer {
   private server?: Server;
   private readonly sockets = new Set<Socket>();
-  private allowedHosts?: string[];
   private closed = false;
 
   private readonly handler: ReturnType<typeof createMcpHandler>;
@@ -155,7 +152,6 @@ export class McpHttpServer {
           reject(new Error("HTTP server did not bind a TCP port"));
           return;
         }
-        this.allowedHosts = allowedHostHeaders(this.config.host, address.port);
         resolve();
       };
       httpServer.once("error", onError);
@@ -247,6 +243,27 @@ export class McpHttpServer {
         return;
       }
 
+      // 新旧协议共用入口。拒绝重复头，不信任代理转发的主机或协议。
+      const { host, origin } = req.headersDistinct;
+      const authority = host?.[0]?.toLowerCase();
+      const { localPort, localAddress } = req.socket;
+      const directHost = !!authority && !!localPort &&
+        allowedHostHeaders(this.config.host, localPort, localAddress).includes(authority);
+      if (!authority || host?.length !== 1 || (!directHost && !this.config.allowedHosts?.includes(authority))) {
+        writeJson(res, 403, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Host" } });
+        return;
+      }
+
+      if (origin) {
+        const source = origin[0]?.toLowerCase();
+        // 代理可能终止 TLS，额外的 Host 不自动授权对应的明文 HTTP 来源。
+        const sameOrigin = directHost && source === `http://${authority.replace(/:80$/, "")}`;
+        if (origin.length !== 1 || !source || (!sameOrigin && !this.config.allowedOrigins?.includes(source))) {
+          writeJson(res, 403, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Origin" } });
+          return;
+        }
+      }
+
       if (!this.authorized(req)) {
         res.setHeader("WWW-Authenticate", 'Bearer realm="ssh-mcp-server"');
         writeJson(res, 401, {
@@ -257,11 +274,6 @@ export class McpHttpServer {
         return;
       }
 
-      // 在新旧协议分流之前校验完整 Host（含端口）。
-      if (this.allowedHosts && !this.allowedHosts.includes(req.headers.host?.toLowerCase() ?? "")) {
-        writeJson(res, 403, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Host" } });
-        return;
-      }
       await this.dispatch(req, res);
     } catch (error) {
       Logger.log(`HTTP request failed: ${(error as Error).message}`, "error");

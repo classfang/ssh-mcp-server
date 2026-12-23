@@ -37,6 +37,8 @@ Options:
   --http-host <host>              Bind address for HTTP transport (default: 127.0.0.1)
   --http-port <port>              Listen port for HTTP transport (default: 3000)
   --http-path <path>              Endpoint path for HTTP transport (default: /mcp)
+  --http-allowed-hosts <hosts>    额外允许的 Host（含端口，逗号分隔）
+  --http-allowed-origins <urls>   额外允许的 HTTP(S) 来源（逗号分隔）
   --http-token <token>            Bearer token for HTTP; falls back to SSH_MCP_HTTP_TOKEN
   --version, -v                   Print package version
   --help                          Print this help message

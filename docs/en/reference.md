@@ -74,6 +74,16 @@ Point the MCP client at that URL:
 
 When both `--http-token` and `SSH_MCP_HTTP_TOKEN` are set, the command-line value wins. Without a token, bind to `127.0.0.1` only. Listening on `0.0.0.0` or any other non-local address lets every client that can reach the port run remote commands; the process prints a warning at startup.
 
+The server checks Host against the bind address and actual port. On `0.0.0.0` or `::`, it uses the local IP of each connection. Loopback also accepts `localhost`, `127.0.0.1` and `[::1]`. Clients may omit Origin. Direct connections accept same-origin HTTP by default. Untrusted Host or Origin values receive HTTP 403.
+
+For a reverse proxy, mapped container port or custom domain, allow the exact Host the server receives. For example, if the proxy preserves `mcp.example.com`, terminates HTTPS and the browser sends `Origin: https://mcp.example.com`, append these options.
+
+```bash
+--http-allowed-hosts mcp.example.com --http-allowed-origins https://mcp.example.com
+```
+
+The lists are independent and do not support wildcards. Include the scheme, hostname and non-default port in each origin, without a path or trailing slash. Extra hosts do not implicitly authorize origins. Origin validation neither enables CORS nor replaces bearer authentication.
+
 ## Deployment checklist
 
 - **Command Whitelisting**: It is *strongly recommended* to use the `--whitelist` option to restrict the set of commands that can be executed. Without a whitelist, any command can be executed on the remote server, which can be a significant security risk.
@@ -121,6 +131,8 @@ Options:
   --http-host         HTTP bind address (default: 127.0.0.1)
   --http-port         HTTP listen port (default: 3000; 0 lets the OS assign one)
   --http-path         HTTP endpoint path (default: /mcp)
+  --http-allowed-hosts    Extra Host values including port as received, comma-separated
+  --http-allowed-origins  Extra HTTP(S) origins, comma-separated
   --http-token        HTTP bearer token; falls back to the SSH_MCP_HTTP_TOKEN environment variable
   --version, -v       Print package version
   --help              Print this help message

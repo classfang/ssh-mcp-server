@@ -125,7 +125,7 @@ async function postJson(url, body, token, extraHeaders = {}) {
   return { status: response.status, text, json };
 }
 
-function postWithHost(url, hostHeader) {
+function postWithHost(url, hostHeader, extraHeaders = {}) {
   const target = new URL(url);
   const payload = JSON.stringify(initializeBody);
   return new Promise((resolve, reject) => {
@@ -135,6 +135,7 @@ function postWithHost(url, hostHeader) {
       path: target.pathname,
       method: 'POST',
       headers: {
+        ...extraHeaders,
         host: hostHeader,
         'content-type': 'application/json',
         accept: 'application/json, text/event-stream',
@@ -184,7 +185,13 @@ describe('loopback host detection', () => {
 
   it('does not treat a 127-prefixed hostname as loopback in the host allow-list', () => {
     assert.deepStrictEqual(allowedHostHeaders('127.evil.com', 3000), ['127.evil.com:3000']);
-    assert.strictEqual(allowedHostHeaders('0.0.0.0', 3000), undefined);
+  });
+
+  it('通配监听按实际连接地址校验，支持 IPv6 和映射的 IPv4', () => {
+    assert.deepStrictEqual(allowedHostHeaders('0.0.0.0', 3000), []);
+    assert.deepStrictEqual(allowedHostHeaders('0.0.0.0', 3000, '192.0.2.1'), ['192.0.2.1:3000']);
+    assert.deepStrictEqual(allowedHostHeaders('::', 3000, '::ffff:192.0.2.1'), ['192.0.2.1:3000']);
+    assert.deepStrictEqual(allowedHostHeaders('::', 80, '2001:db8::1'), ['[2001:db8::1]:80', '[2001:db8::1]']);
   });
 });
 
@@ -226,6 +233,15 @@ describe('MCP HTTP transport', () => {
       assert.ok(discovery.json?.result?.supportedVersions?.includes('2026-07-28'), discovery.text);
 
       const target = new URL(endpoint);
+      const same = await postJson(endpoint, initializeBody, undefined, { origin: target.origin });
+      assert.strictEqual(same.status, 200);
+      for (const origin of ['', 'null', 'https://other.example', target.origin + '/', 'http://localhost:' + target.port]) {
+        const rejected = await postJson(endpoint, initializeBody, undefined, { origin });
+        assert.strictEqual(rejected.status, 403, origin);
+      }
+      const discoveryDenied = await postJson(endpoint, { jsonrpc: '2.0', id: 5, method: 'server/discover' },
+        undefined, { origin: 'https://other.example' });
+      assert.strictEqual(discoveryDenied.status, 403);
       const rejectedHost = await postWithHost(endpoint, `evil.example:${target.port}`);
       assert.strictEqual(rejectedHost, 403);
 
@@ -242,6 +258,27 @@ describe('MCP HTTP transport', () => {
     }
   });
 
+  it('额外 Host 和 Origin 独立匹配，限制协议和端口', async () => {
+    const { child, tmpDir } = startServer([
+      '--http-allowed-hosts', 'proxy.example:8443',
+      '--http-allowed-origins', 'https://ui.example',
+    ]);
+    try {
+      const endpoint = (await waitForOutput(child.stderr, endpointPattern)).match(endpointPattern)[1];
+      assert.strictEqual(await postWithHost(endpoint, 'proxy.example:8443'), 200);
+      assert.strictEqual(await postWithHost(endpoint, 'proxy.example:8444'), 403);
+      assert.strictEqual(await postWithHost(endpoint, 'proxy.example:8443', { origin: 'http://proxy.example:8443' }), 403);
+      assert.strictEqual(await postWithHost(endpoint, 'proxy.example:8443', { origin: 'https://ui.example' }), 200);
+      assert.strictEqual(await postWithHost(endpoint, 'proxy.example:8443', { origin: ['https://ui.example', 'https://ui.example'] }), 403);
+      for (const origin of ['https://ui.example', 'http://ui.example', 'https://ui.example:8443']) {
+        const result = await postJson(endpoint, initializeBody, undefined, { origin });
+        assert.strictEqual(result.status, origin === 'https://ui.example' ? 200 : 403);
+      }
+    } finally {
+      await stopServer(child, tmpDir);
+    }
+  });
+
   it('requires the configured bearer token', async () => {
     const { child, tmpDir } = startServer([
       '--http-host', '127.0.0.1',
@@ -252,6 +289,8 @@ describe('MCP HTTP transport', () => {
       const output = await waitForOutput(child.stderr, endpointPattern);
       const endpoint = output.match(endpointPattern)[1];
 
+      const denied = await postJson(endpoint, initializeBody, 'Bearer test-token', { origin: 'https://other.example' });
+      assert.strictEqual(denied.status, 403);
       const anonymous = await postJson(endpoint, initializeBody);
       assert.strictEqual(anonymous.status, 401);
 
@@ -276,6 +315,8 @@ describe('MCP HTTP transport', () => {
       const endpoint = output.match(endpointPattern)[1].replace('0.0.0.0', '127.0.0.1');
       const initialized = await postJson(endpoint, initializeBody);
       assert.strictEqual(initialized.status, 200);
+      assert.strictEqual(await postWithHost(endpoint, 'other.example:' + new URL(endpoint).port), 403);
+      assert.strictEqual((await fetch(endpoint, { headers: { origin: 'https://other.example' } })).status, 403);
       assert.match(output, /Any client that can reach this port/);
     } finally {
       await stopServer(child, tmpDir);

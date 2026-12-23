@@ -110,6 +110,29 @@ export class CommandLineParser {
     return rawPath.replace(/\/+$/, "") || "/";
   }
 
+  private static parseHttpAllowList(value: unknown, kind: "hosts" | "origins"): string[] | undefined {
+    if (value === undefined) return undefined;
+    return String(value).split(",").map((item) => {
+      const entry = item.trim().toLowerCase();
+      // 只接受完整的主机或来源，避免 URL 解析时静默丢弃路径、凭据等内容。
+      const invalid = new Error(`Invalid --http-allowed-${kind} entry`);
+      if (!entry || /[\s*@?#\\%]/.test(entry)) throw invalid;
+      const isHost = kind === "hosts";
+      if (entry.endsWith(":") || (isHost ? entry.includes("/") : !/^https?:\/\/[^/]+$/.test(entry))) {
+        throw invalid;
+      }
+      let url: URL;
+      try {
+        url = new URL(isHost ? `http://${entry}` : entry);
+      } catch {
+        throw invalid;
+      }
+      if (!isHost) return url.origin;
+      // URL 会省略默认端口，而 Host 要按配置精确匹配。
+      return entry.endsWith(":80") ? `${url.hostname}:80` : url.host;
+    });
+  }
+
   private static parseHttpToken(value: unknown): string | undefined {
     const fromCli = value === undefined || value === null ? "" : String(value).trim();
     const token = fromCli || (process.env.SSH_MCP_HTTP_TOKEN || "").trim();
@@ -187,6 +210,8 @@ export class CommandLineParser {
         "http-host": { type: "string" },
         "http-port": { type: "string" },
         "http-path": { type: "string" },
+        "http-allowed-hosts": { type: "string" },
+        "http-allowed-origins": { type: "string" },
         "http-token": { type: "string" },
       },
       allowPositionals: true,
@@ -550,6 +575,8 @@ export class CommandLineParser {
         host: this.parseHttpHost(values["http-host"]),
         port: this.parseHttpPort(values["http-port"]),
         path: this.parseHttpPath(values["http-path"]),
+        allowedHosts: this.parseHttpAllowList(values["http-allowed-hosts"], "hosts"),
+        allowedOrigins: this.parseHttpAllowList(values["http-allowed-origins"], "origins"),
         token: this.parseHttpToken(values["http-token"]),
       },
     };

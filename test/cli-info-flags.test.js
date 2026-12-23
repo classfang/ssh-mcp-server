@@ -41,6 +41,8 @@ const expectedHelpOptions = [
   '--http-host <host>',
   '--http-port <port>',
   '--http-path <path>',
+  '--http-allowed-hosts <hosts>',
+  '--http-allowed-origins <urls>',
   '--http-token <token>',
   '--version, -v',
   '--help',

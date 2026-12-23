@@ -74,6 +74,16 @@ MCP 客户端配置 URL：
 
 `--http-token` 与 `SSH_MCP_HTTP_TOKEN` 同时设置时，以命令行参数为准。未设置令牌时只建议绑定 `127.0.0.1`。监听 `0.0.0.0` 或其他非本机地址时，任何能访问该端口的客户端都可以执行远程命令，启动日志会给出警告。
 
+服务按监听地址和实际端口校验 Host。监听 `0.0.0.0` 或 `::` 时，使用当前连接到达的本机 IP。回环地址也接受 `localhost`、`127.0.0.1` 和 `[::1]`。客户端可以省略 Origin。直接连接默认只接受同源 HTTP 来源，不可信的 Host 或 Origin 会收到 403。
+
+反向代理保留外部 Host、容器映射端口或使用自定义域名时，按服务实际收到的 Host 添加配置。例如，代理保留 `mcp.example.com` 并终止 HTTPS，浏览器发送 `Origin: https://mcp.example.com`，请追加以下参数。
+
+```bash
+--http-allowed-hosts mcp.example.com --http-allowed-origins https://mcp.example.com
+```
+
+两项独立生效，均不支持通配符。来源只包含协议、主机和非默认端口，不带路径或尾部斜杠。额外允许的 Host 不自动授权来源。来源校验不会开启 CORS，也不能替代令牌认证。
+
 ## 部署检查
 
 - **命令白名单**：*强烈建议* 使用 `--whitelist` 选项来限制可执行的命令集合。如果没有白名单，任何命令都可以在远程服务器上执行，这可能带来重大的安全风险。
@@ -121,6 +131,8 @@ npx -y @fangjunjie/ssh-mcp-server --help
   --http-host         HTTP 监听地址（默认: 127.0.0.1）
   --http-port         HTTP 监听端口（默认: 3000，0 表示由系统分配）
   --http-path         HTTP 端点路径（默认: /mcp）
+  --http-allowed-hosts    额外允许的 Host，按请求头填写端口，逗号分隔
+  --http-allowed-origins  额外允许的 HTTP(S) 来源，逗号分隔
   --http-token        HTTP Bearer 令牌；未传时读取环境变量 SSH_MCP_HTTP_TOKEN
   --version, -v       打印包版本
   --help              打印帮助信息
