@@ -1,6 +1,5 @@
 # 依赖目录
 node_modules/
-package-lock.json
 
 # 构建输出
 build/
@@ -22,7 +21,9 @@ memo.md
 # claude
 .claude/
 .mcp.json
-docs
+
+# 本地设计草稿
+/docs/superpowers/
 
 # codex
 .codex/

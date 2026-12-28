@@ -16,8 +16,8 @@
     "ssh-mcp-server": "build/index.js"
   },
   "scripts": {
-    "test": "node scripts/run-tests.js",
-    "test:watch": "node --test --watch test/**/*.test.js",
+    "test": "npm run build && node --test",
+    "test:watch": "npm run build && node --test --watch",
     "build": "node scripts/build.js",
     "prepublishOnly": "npm run build"
   },

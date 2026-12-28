@@ -27,11 +27,12 @@ npm test
 npm run test:watch
 ```
 
-监听模式会在文件变化时自动重新运行测试。
+启动时会先构建一次。修改 TypeScript 源码时，在另一个终端运行 `npx tsc --watch`，让测试进程检测到编译产物的变化。
 
 ### 运行单个测试文件
 
 ```bash
+npm run build
 node --test test/ssh-config-parser.test.js
 ```
 
@@ -148,7 +149,7 @@ node --inspect-brk --test test/ssh-config-parser.test.js
 ### 查看详细输出
 
 ```bash
-node --test --test-reporter=tap test/**/*.test.js
+node --test --test-reporter=tap
 ```
 
 ## 常见问题
@@ -158,7 +159,7 @@ node --test --test-reporter=tap test/**/*.test.js
 A: 使用 `--test-reporter=spec` 查看详细输出：
 
 ```bash
-node --test --test-reporter=spec test/**/*.test.js
+node --test --test-reporter=spec
 ```
 
 ### Q: 如何跳过某个测试？
