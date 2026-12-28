@@ -7,7 +7,10 @@
 Run commands, transfer files and manage background jobs over SSH from an MCP client.
 
 [![npm](https://img.shields.io/npm/v/@fangjunjie/ssh-mcp-server)](https://www.npmjs.com/package/@fangjunjie/ssh-mcp-server)
+[![npm downloads](https://img.shields.io/npm/dm/@fangjunjie/ssh-mcp-server)](https://www.npmjs.com/package/@fangjunjie/ssh-mcp-server)
 [![GitHub Stars](https://img.shields.io/github/stars/classfang/ssh-mcp-server)](https://github.com/classfang/ssh-mcp-server)
+[![CI](https://github.com/classfang/ssh-mcp-server/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/classfang/ssh-mcp-server/actions/workflows/ci.yml)
+[![License: ISC](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 [中文](README.md) · English · [Guides](#guides) · [Releases](https://github.com/classfang/ssh-mcp-server/releases)
 
@@ -83,6 +86,8 @@ The first command opens the SSH connection by default. An initial `disconnected`
 Use [`connectionName`](docs/en/configuration.md#selecting-a-host) to target a specific host. SFTP tools are unavailable in `shell` mode.
 
 ## Feedback
+
+[Contributing](CONTRIBUTING.md) · [Report a vulnerability privately](SECURITY.md)
 
 [Open an issue](https://github.com/classfang/ssh-mcp-server/issues) with reproduction steps. Remove credentials from logs and configuration files before sharing them.
 

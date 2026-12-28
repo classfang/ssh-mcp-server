@@ -1,0 +1,34 @@
+name: 缺陷报告 / Bug report
+description: 报告可复现的异常行为
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请删除日志、截图和配置中的密码、私钥、令牌、验证码和真实地址。
+        安全漏洞请[私下报告](https://github.com/classfang/ssh-mcp-server/security/advisories/new)。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 运行环境 / Environment
+      description: 请提供包版本、Node.js 版本、客户端及版本、本机和远端系统。
+      placeholder: SSH MCP Server 2.0.1, Node.js 24, macOS → Ubuntu, stdio, exec
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 请提供最小配置和触发问题的工具调用，使用虚构地址和占位符。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期与实际结果 / Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏后的错误信息 / Redacted logs
+      render: text

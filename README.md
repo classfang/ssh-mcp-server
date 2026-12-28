@@ -7,7 +7,10 @@
 让 MCP 客户端通过 SSH 执行命令、读写文件和管理后台任务。
 
 [![npm](https://img.shields.io/npm/v/@fangjunjie/ssh-mcp-server)](https://www.npmjs.com/package/@fangjunjie/ssh-mcp-server)
+[![npm downloads](https://img.shields.io/npm/dm/@fangjunjie/ssh-mcp-server)](https://www.npmjs.com/package/@fangjunjie/ssh-mcp-server)
 [![GitHub Stars](https://img.shields.io/github/stars/classfang/ssh-mcp-server)](https://github.com/classfang/ssh-mcp-server)
+[![CI](https://github.com/classfang/ssh-mcp-server/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/classfang/ssh-mcp-server/actions/workflows/ci.yml)
+[![License: ISC](https://img.shields.io/badge/license-ISC-blue.svg)](LICENSE)
 
 中文 · [English](README_EN.md) · [配置指南](#配置指南) · [版本记录](https://github.com/classfang/ssh-mcp-server/releases)
 
@@ -83,6 +86,8 @@ ssh -i ~/.ssh/id_ed25519 ops@server.example.com
 多台主机用 [`connectionName`](docs/zh-CN/configuration.md#指定目标主机) 指定目标。`shell` 模式不支持 SFTP 文件操作。
 
 ## 反馈与交流
+
+[贡献指南](CONTRIBUTING.md) · [私下报告安全漏洞](SECURITY.md)
 
 遇到问题可以[提交 Issue](https://github.com/classfang/ssh-mcp-server/issues)，也可以扫码加入微信群。请先从日志和配置中删除凭据。
 

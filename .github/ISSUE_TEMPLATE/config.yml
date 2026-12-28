@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 私密报告安全漏洞 / Report a vulnerability privately
+    url: https://github.com/classfang/ssh-mcp-server/security/advisories/new
+    about: 请勿在公开 Issue 中提交漏洞细节或凭据。
+  - name: 配置与故障排查 / Troubleshooting
+    url: https://github.com/classfang/ssh-mcp-server/wiki
+    about: 查看连接、认证、命令和文件传输示例。

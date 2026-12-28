@@ -1,0 +1,22 @@
+name: 功能建议 / Feature request
+description: 描述使用场景和希望实现的功能
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景 / Use case
+      description: 你想完成什么任务？当前遇到了什么限制？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望行为 / Proposed behavior
+      description: 可以提供脱敏后的配置、工具调用或输出示例。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 替代方案与影响 / Alternatives and impact
+      description: 已尝试哪些方式？是否会改变现有配置或权限范围？
