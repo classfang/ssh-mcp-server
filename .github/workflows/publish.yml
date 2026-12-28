@@ -37,8 +37,14 @@ jobs:
       - run: npm test
       - name: 打包并预演发布
         run: |
+          tag=latest
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # 只在临时工作目录添加预演版本，避免与已发布的稳定版冲突。
+            npm version --no-git-tag-version --ignore-scripts prerelease --preid="preview.$GITHUB_RUN_ID"
+            tag=preview
+          fi
           npm pack
-          npm publish ./*.tgz --dry-run --access public --ignore-scripts
+          npm publish ./*.tgz --dry-run --access public --ignore-scripts --tag "$tag"
       - uses: actions/upload-artifact@v7
         with:
           name: npm-package
