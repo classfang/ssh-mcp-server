@@ -1,0 +1,28 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.classfang/ssh-mcp-server",
+  "title": "SSH MCP Server",
+  "description": "Run commands, transfer files and manage background jobs on multiple hosts over SSH.",
+  "repository": {
+    "url": "https://github.com/classfang/ssh-mcp-server",
+    "source": "github"
+  },
+  "version": "2.0.1",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@fangjunjie/ssh-mcp-server",
+      "version": "2.0.1",
+      "transport": { "type": "stdio" },
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--config-file",
+          "description": "Absolute path to a local SSH connection configuration file.",
+          "isRequired": true,
+          "format": "filepath"
+        }
+      ]
+    }
+  ]
+}

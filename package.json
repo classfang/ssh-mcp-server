@@ -46,5 +46,6 @@
   ],
   "engines": {
     "node": ">=20"
-  }
+  },
+  "mcpName": "io.github.classfang/ssh-mcp-server"
 }

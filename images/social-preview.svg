@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="640" viewBox="0 0 1280 640">
+  <title>SSH MCP Server</title>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".3">
+      <stop stop-color="#f9fcff"/><stop offset="1" stop-color="#d6efff"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1.4" fill="#3482c1" opacity=".19"/>
+    </pattern>
+    <g id="node"><circle r="12" fill="#f8fcff" stroke="#83c9f7" stroke-width="2"/><circle r="5" fill="#0398ef"/></g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1280v640H0z"/>
+  <path fill="url(#grid)" d="M0 0h1280v640H0z"/>
+  <circle cx="985" cy="320" r="241" fill="#f3faff" stroke="#fff" stroke-width="4"/>
+  <circle cx="985" cy="320" r="268" stroke="#98d2fa" stroke-width="2" stroke-dasharray="5 10" fill="none"/>
+  <path d="M520 0v40l76 76h137l108 108M564 640v-62l100-100h141M1280 108h-66l-78 78M1280 545h-76l-92-92" stroke="#82c9f6" stroke-width="3" fill="none"/>
+  <use xlink:href="#node" x="733" y="116"/><use xlink:href="#node" x="664" y="478"/>
+  <use xlink:href="#node" x="1214" y="108"/><use xlink:href="#node" x="1204" y="545"/>
+  <image xlink:href="ssh-mcp-server-logo-v3.png" x="766" y="108" width="440" height="440"/>
+  <path d="M97 204l19 16-19 16m30 0h24" stroke="#008ee8" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <text x="88" y="345" font-family="Arial" font-weight="bold" font-size="78" letter-spacing="-3" fill="#061636">SSH MCP Server</text>
+  <text x="94" y="410" font-family="Arial" font-size="29" fill="#30577a">Remote commands, files &amp; background jobs</text>
+</svg>
