@@ -37,7 +37,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
-    "@types/node": "^22.13.10",
+    "@types/node": "^26.6.12",
     "@types/ssh2": "^1.15.5",
     "typescript": "^5.8.2"
   },
