@@ -2,7 +2,7 @@
 
 <img src="images/ssh-mcp-server-logo-v3.webp" alt="ssh-mcp-server" width="124">
 
-# ssh-mcp-server
+# SSH MCP Server
 
 让 MCP 客户端通过 SSH 执行命令、读写文件和管理后台任务。
 

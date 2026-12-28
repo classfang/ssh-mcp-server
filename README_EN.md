@@ -2,7 +2,7 @@
 
 <img src="images/ssh-mcp-server-logo-v3.webp" alt="ssh-mcp-server" width="124">
 
-# ssh-mcp-server
+# SSH MCP Server
 
 Run commands, transfer files and manage background jobs over SSH from an MCP client.
 
