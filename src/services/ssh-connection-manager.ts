@@ -38,6 +38,7 @@ const require = createRequire(import.meta.url);
 type RunCommandOptions = {
   timeout?: number;
   prevalidatedInternalCommand?: boolean;
+  statusProbe?: boolean;
 };
 
 type LocalPathPurpose = "read" | "write";
@@ -248,9 +249,9 @@ class ChannelOpenError extends ToolError {
   constructor(
     code: "COMMAND_EXECUTION_ERROR" | "SFTP_ERROR",
     message: string,
-    readonly safeToRetry: boolean,
+    safeToRetry: boolean,
   ) {
-    super(code, message, true);
+    super(code, message, safeToRetry);
   }
 }
 
@@ -2029,6 +2030,7 @@ export class SSHConnectionManager {
         (command, connectionName) =>
           this.runCommandInternal(command, undefined, connectionName, {
             prevalidatedInternalCommand: true,
+            statusProbe: true,
           }),
         key,
         (command, connectionName) =>
@@ -2266,8 +2268,11 @@ export class SSHConnectionManager {
       return this.runShellCommand(cmdString, directory, name, timeout);
     }
 
-    return this.withChannelRecovery(key, client, (current) =>
-      this.runExecCommand(current, config, cmdString, directory, timeout, key, sudo),
+    return this.withChannelRecovery(
+      key,
+      client,
+      (current) => this.runExecCommand(current, config, cmdString, directory, timeout, key, sudo),
+      !options.statusProbe,
     );
   }
 
@@ -2284,6 +2289,7 @@ export class SSHConnectionManager {
     key: string,
     client: Client,
     run: (client: Client) => Promise<T>,
+    allowReconnect = true,
   ): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       const state = this.channelState(client);
@@ -2302,7 +2308,8 @@ export class SSHConnectionManager {
         if (!repeated || state.busy > 1) throw error;
 
         this.invalidateConnection(key, client);
-        if (attempt > 0 || !error.safeToRetry) throw error;
+        // 重连会安排下一次状态采集，探针自身重连会导致持续拒绝时无限循环。
+        if (!allowReconnect || attempt > 0 || !error.retriable) throw error;
         client = await this.ensureConnected(key);
       } finally {
         state.busy--;

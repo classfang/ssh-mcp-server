@@ -1745,10 +1745,23 @@ describe('SSH Connection Manager', () => {
       assert.strictEqual(fresh.execCalls.length, 1);
     });
 
+    it('持续拒绝 PTY 时，后台状态采集不会触发下一轮重连', async () => {
+      const [old, fresh] = setup({ onExec: rejectPty }, { onExec: rejectPty });
+      await assert.rejects(manager.executeCommand('pwd'), { retriable: true });
+      await manager.collectStatusForConnection('exec');
+      assert.strictEqual(old.execCalls.length, 2);
+      assert.strictEqual(old.endCalls, 1);
+      assert.strictEqual(fresh.execCalls.length, 0);
+      assert.strictEqual(manager.hasUsableConnection('exec'), false);
+    });
+
     it('执行结果未知时仅失效连接，不重放命令', async () => {
       const [old, fresh] = setup({ onExec: rejectExec }, { onExec: success });
       for (let i = 0; i < 2; i++) {
-        await assert.rejects(manager.executeCommand('deploy'), /Unable to exec/);
+        await assert.rejects(manager.executeCommand('deploy'), {
+          message: /Unable to exec/,
+          retriable: false,
+        });
       }
       assert.strictEqual(old.endCalls, 1);
       assert.strictEqual(await manager.executeCommand('pwd'), 'ok');
