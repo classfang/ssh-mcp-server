@@ -101,7 +101,7 @@ digraph ssh_mcp_helper {
 3. 命令黑名单：是 → 追问逗号分隔正则
 4. 命令模板：是 → 追问含 `<quotedCommand>`（作为 shell 参数）或 `<command>`（原样插入）占位符的模板
 5. 传输模式：默认 `exec`；若堡垒机只支持交互式登录，改 `shell` 并追问 `--shell-ready-timeout`
-6. 单独确认 SFTP 允许目录。用 `--allowed-remote-paths` 限制真实远端目录，未设置时远端范围不受此限制。仅按需用 `--allowed-local-paths` 扩展本地工作目录。命令白名单不限制 SFTP，路径限制也不约束命令。
+6. 单独确认 SFTP 允许目录。用 `--allowed-remote-paths` 限制真实远端目录，未设置时远端范围不受此限制。未配置本地范围时仅允许工作目录。指定 `--allowed-local-paths` 后只允许列出的目录，需要保留工作目录时显式加入 `.`。命令白名单不限制 SFTP，路径限制也不约束命令。
 7. 启动时预连接：是 → 追加 `--pre-connect`
 8. MCP 接入方式：默认 `stdio`（客户端拉起进程）。若选 HTTP：
    - 启动命令追加 `--mcp-transport http`，并建议设置 `SSH_MCP_HTTP_TOKEN`（或 `--http-token`）

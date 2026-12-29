@@ -335,12 +335,7 @@ export class CommandLineParser {
               .map((pattern: string) => pattern.trim())
               .filter(Boolean)
           : undefined;
-        const allowedLocalPaths = values["allowed-local-paths"]
-          ? values["allowed-local-paths"]
-              .split(",")
-              .map((allowedPath: string) => allowedPath.trim())
-              .filter(Boolean)
-          : undefined;
+        const allowedLocalPaths = values["allowed-local-paths"]?.split(",").map((entry) => entry.trim());
         const allowedRemotePaths = values["allowed-remote-paths"]
           ? values["allowed-remote-paths"]
               .split(",")
@@ -527,12 +522,7 @@ export class CommandLineParser {
                 .map((pattern) => pattern.trim())
                 .filter(Boolean)
             : undefined,
-          allowedLocalPaths: allowedLocalPaths
-            ? allowedLocalPaths
-                .split(",")
-                .map((allowedPath) => allowedPath.trim())
-                .filter(Boolean)
-            : undefined,
+          allowedLocalPaths: allowedLocalPaths?.split(",").map((entry) => entry.trim()),
           allowedRemotePaths: allowedRemotePaths
             ? allowedRemotePaths
                 .split(",")
@@ -596,7 +586,7 @@ export class CommandLineParser {
       if (equalIndex > 0) {
         const k = part.substring(0, equalIndex).trim();
         const v = part.substring(equalIndex + 1).trim();
-        if (k && v) {
+        if (k && (v || k === "allowedLocalPaths")) {
           conf[k] = v;
         }
       }
@@ -696,20 +686,7 @@ export class CommandLineParser {
           ? config.blacklist.split("|").map((s: string) => s.trim()).filter(Boolean)
           : config.blacklist
         : undefined,
-      allowedLocalPaths: Array.isArray(config.allowedLocalPaths)
-        ? config.allowedLocalPaths
-            .map((allowedPath: unknown) =>
-              this.normalizeLocalPath(String(allowedPath)),
-            )
-            .filter(Boolean)
-        : typeof config.allowedLocalPaths === "string"
-          ? config.allowedLocalPaths
-              .split("|")
-              .map((allowedPath: string) =>
-                this.normalizeLocalPath(allowedPath.trim()),
-              )
-              .filter(Boolean)
-          : undefined,
+      allowedLocalPaths: this.normalizeAllowedLocalPaths(config.allowedLocalPaths),
       allowedRemotePaths: Array.isArray(config.allowedRemotePaths)
         ? config.allowedRemotePaths
             .map((allowedPath: unknown) =>
@@ -742,6 +719,19 @@ export class CommandLineParser {
     }
 
     return template;
+  }
+
+  private static normalizeAllowedLocalPaths(value: unknown): string[] | undefined {
+    if (value === undefined) return undefined;
+    const paths = typeof value === "string" ? value.split("|").map((entry) => entry.trim()) : value;
+    if (!Array.isArray(paths) || paths.some((entry) => typeof entry !== "string" || entry.includes("\0"))) {
+      throw new Error("allowedLocalPaths must be a string or an array of paths without null bytes");
+    }
+
+    // 空项须在 path.resolve 前移除，否则会隐式授权工作目录。
+    return paths
+      .filter((entry) => entry.trim().length > 0)
+      .map((entry) => this.normalizeLocalPath(entry));
   }
 
   private static normalizeLocalPath(localPath: string): string {

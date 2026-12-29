@@ -725,6 +725,33 @@ Host hostb
       assert.strictEqual(result.configs.default.allowedLocalPaths[1], path.join(os.homedir(), '.ssh'));
     });
 
+    it('空的本地范围不能隐式授权工作目录，单主机和多主机行为一致', () => {
+      for (const host of ['192.0.2.1', '192.0.2.1,192.0.2.2']) {
+        process.argv = ['node', 'test', '--host', host, '--username', 'user', '--password', 'pass', '--allowed-local-paths='];
+        for (const config of Object.values(CommandLineParser.parseArgs().configs)) {
+          assert.deepStrictEqual(config.allowedLocalPaths, []);
+        }
+      }
+    });
+
+    it('本地目录在解析绝对路径前过滤空项，拒绝错误的配置类型', () => {
+      const parse = (allowedLocalPaths) => {
+        const config = { name: 'dev', host: '192.0.2.1', port: 22, username: 'user', password: 'pass', allowedLocalPaths };
+        process.argv = ['node', 'test', '--ssh', JSON.stringify(config)];
+        return CommandLineParser.parseArgs().configs.dev.allowedLocalPaths;
+      };
+      assert.strictEqual(parse(undefined), undefined);
+      assert.deepStrictEqual(parse([]), []);
+      assert.deepStrictEqual(parse(['', '  ', './tmp']), [path.resolve('tmp')]);
+      assert.deepStrictEqual(parse('|tmp||'), [path.resolve('tmp')]);
+      assert.deepStrictEqual(parse('.'), [process.cwd()]);
+      for (const value of [null, false, 123, [null], [{}]]) {
+        assert.throws(() => parse(value), /allowedLocalPaths/);
+      }
+      process.argv = ['node', 'test', '--ssh', 'name=dev,host=192.0.2.1,port=22,username=user,password=pass,allowedLocalPaths='];
+      assert.deepStrictEqual(CommandLineParser.parseArgs().configs.dev.allowedLocalPaths, []);
+    });
+
     it('应该正确解析 allowed remote paths', () => {
       process.argv = ['node', 'test', '--host', '1.2.3.4', '--port', '22', '--username', 'user', '--password', 'pass', '--allowed-remote-paths', '/var/log,/home/ops/inbox/'];
       const result = CommandLineParser.parseArgs();

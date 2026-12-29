@@ -500,6 +500,33 @@ describe('SSH Connection Manager', () => {
       assert.strictEqual(devInfo.username, 'devuser');
     });
 
+    it('显式本地范围仅允许列出的目录，上传和下载在连接前拒绝工作目录中的其他文件', async (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ssh-mcp-scope-'));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      manager.setConfig({
+        restricted: createPasswordConfig({ name: 'restricted', allowedLocalPaths: [root] }),
+        empty: createPasswordConfig({ name: 'empty', allowedLocalPaths: [] }),
+        implicit: createPasswordConfig({ name: 'implicit' }),
+        explicit: createPasswordConfig({ name: 'explicit', allowedLocalPaths: [root, '.'] }),
+      });
+      const connect = t.mock.method(manager, 'ensureConnected', async () => {
+        throw new Error('不应建立 SSH 连接');
+      });
+      for (const name of ['restricted', 'empty']) {
+        await assert.rejects(manager.upload('package.json', '/data/a', name), { code: 'LOCAL_PATH_NOT_ALLOWED' });
+        await assert.rejects(manager.download('/data/b', 'new-local-file', name), { code: 'LOCAL_PATH_NOT_ALLOWED' });
+      }
+      assert.strictEqual(connect.mock.callCount(), 0);
+      for (const name of ['implicit', 'explicit']) {
+        assert.strictEqual(manager.validateLocalPath('package.json', name), path.resolve('package.json'));
+      }
+      const dest = path.join(root, 'new.txt');
+      for (const name of ['restricted', 'explicit']) {
+        assert.strictEqual(manager.validateLocalPath(dest, name, 'write'), dest);
+      }
+      assert.throws(() => manager.validateLocalPath(dest, 'empty'), { code: 'LOCAL_PATH_NOT_ALLOWED' });
+    });
+
     it('应允许配置的本地路径用于传输', () => {
       const allowedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ssh-mcp-allowed-'));
 
@@ -568,7 +595,7 @@ describe('SSH Connection Manager', () => {
             assert.strictEqual(error.code, 'LOCAL_PATH_NOT_ALLOWED');
             assert.match(error.message, /Allowed local paths for this connection:/);
             assert.ok(error.message.includes(fs.realpathSync.native(allowedRoot)));
-            assert.ok(error.message.includes(fs.realpathSync.native(process.cwd())));
+            assert.ok(error.message.endsWith(`Allowed local paths for this connection: ${fs.realpathSync.native(allowedRoot)}.`));
             assert.match(error.message, /resolved to:/);
             return true;
           },
@@ -613,6 +640,24 @@ describe('SSH Connection Manager', () => {
         fs.rmSync(allowedRoot, { recursive: true, force: true });
         fs.rmSync(outsideRoot, { recursive: true, force: true });
       }
+    });
+
+    it('下载不能替换允许目录之外指向目录内文件的符号链接', (t) => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ssh-mcp-link-'));
+      t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+      const allowed = path.join(root, 'allowed');
+      fs.mkdirSync(allowed);
+      const target = path.join(allowed, 'data.txt');
+      fs.writeFileSync(target, 'test');
+      const link = path.join(root, 'link');
+      try {
+        fs.symlinkSync(target, link);
+      } catch (error) {
+        if (!['EPERM', 'EACCES'].includes(error.code)) throw error;
+        return t.skip('当前环境不允许创建符号链接');
+      }
+      manager.setConfig({ dev: createPasswordConfig({ name: 'dev', allowedLocalPaths: [allowed] }) });
+      assert.throws(() => manager.validateLocalPath(link, 'dev', 'write'), { code: 'LOCAL_PATH_NOT_ALLOWED' });
     });
 
     it('未配置 allowedRemotePaths 时 validateRemotePath 放行绝对路径', () => {

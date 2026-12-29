@@ -22,7 +22,7 @@ export interface SSHConfig {
   socksProxy?: string; // Legacy SOCKS5-only proxy URL
   algorithms?: Algorithms; // Custom SSH algorithms (kex, cipher, serverHostKey, hmac, compress)
   pty?: boolean; // Allocate pseudo-tty for command execution, default: true
-  allowedLocalPaths?: string[]; // Allowed local paths for upload/download
+  allowedLocalPaths?: string[]; // 未指定时仅允许工作目录，空列表禁止本地传输
   allowedRemotePaths?: string[]; // Allowed remote paths for SFTP upload/download (POSIX or Windows drive-absolute)
   transportMode?: "exec" | "shell"; // SSH transport mode, default: exec
   sudo?: import("../utils/sudo.js").SudoConfig;

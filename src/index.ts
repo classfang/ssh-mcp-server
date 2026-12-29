@@ -25,7 +25,7 @@ Options:
   -B, --blacklist <patterns>       Command blacklist regexes, comma-separated
   --proxy <url>                    Proxy URL (SOCKS5, HTTP, or HTTPS)
   -s, --socksProxy <url>           Legacy SOCKS5 proxy URL
-  --allowed-local-paths <paths>    Extra allowed local paths, comma-separated
+  --allowed-local-paths <paths>    Allowed local roots, comma-separated (replaces cwd default)
   --allowed-remote-paths <paths>   Allowed remote paths (POSIX or Windows drive-absolute), comma-separated
   --transport-mode <mode>          SSH transport mode: exec or shell (default: exec)
   --shell-ready-timeout <ms>       Shell readiness probe timeout (default: 10000)

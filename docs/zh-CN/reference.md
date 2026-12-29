@@ -91,7 +91,7 @@ MCP 客户端配置 URL：
 - **HTTP 端点**：HTTP 模式默认只监听 `127.0.0.1`。对外网卡监听时请配置 `--http-token` 或 `SSH_MCP_HTTP_TOKEN`。令牌相当于远程命令执行的钥匙，使用长随机字符串，并优先放在环境变量中。
 - **拒绝服务攻击 (DoS)**：服务器没有内置的速率限制。攻击者可能通过向服务器发送大量连接请求或大文件传输来发起 DoS 攻击。建议在具有速率限制功能的防火墙或反向代理后面运行服务器。
 - **路径遍历**：服务器内置了对本地文件系统路径遍历攻击的保护。但是，仍然需要注意在 `upload` 和 `download` 命令中使用的路径。
-- **本地传输范围**：默认仅允许访问当前工作目录。只有在明确可信时，才建议通过 `--allowed-local-paths` 或配置文件中的 `allowedLocalPaths` 放宽范围。
+- **本地传输范围**：未配置时，上传和下载仅允许访问服务进程的工作目录。从 2.0.4 起，`--allowed-local-paths` 或配置文件中的 `allowedLocalPaths` 会替换默认范围。例如，`["/srv/transfer"]` 仅允许该目录及其子目录。要同时允许工作目录，请显式写成 `["/srv/transfer", "."]`。空列表 `[]` 禁止本地上传和下载。
 - **远端传输范围**：SFTP upload/download 接受 POSIX 绝对路径（如 `/var/log/app.log`）和 Windows 盘符绝对路径（如 `C:/Users/foo/bar.txt`，自动归一化为正斜杠）。未配置 `allowedRemotePaths`（或 `--allowed-remote-paths`）时，任意远端路径都允许，但启动时会打印警告。强烈建议显式配置 `allowedRemotePaths` 白名单，避免模型被 prompt 注入后读写 `~/.ssh/authorized_keys`、`/etc/sshd_config` 之类敏感文件。
 
 ## 命令行参数
@@ -120,7 +120,7 @@ npx -y @fangjunjie/ssh-mcp-server --help
   -B, --blacklist     命令黑名单，以逗号分隔的正则表达式
   --proxy             代理地址，支持 SOCKS5、HTTP 和 HTTPS
   -s, --socksProxy    旧版 SOCKS5 代理地址（兼容参数）
-  --allowed-local-paths   upload/download 允许访问的额外本地路径，逗号分隔
+  --allowed-local-paths   上传和下载允许的本地目录，逗号分隔，替换默认工作目录范围
   --allowed-remote-paths  SFTP upload/download 允许访问的远端路径（POSIX 绝对路径或 Windows 盘符绝对路径，如 /var/log 或 C:/Users），逗号分隔
   --transport-mode    SSH transport 模式: exec 或 shell（默认: exec）
   --shell-ready-timeout   shell 就绪探测超时，单位毫秒（默认: 10000）

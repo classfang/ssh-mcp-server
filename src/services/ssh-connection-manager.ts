@@ -616,6 +616,13 @@ export class SSHConnectionManager {
 
     const resolvedPath = path.resolve(localPath);
     const allowedRoots = this.getAllowedLocalRoots(name);
+    if (allowedRoots.length === 0) {
+      throw new ToolError(
+        "LOCAL_PATH_NOT_ALLOWED",
+        "Local transfers are disabled by an empty allowedLocalPaths list.",
+        false,
+      );
+    }
     const parentPath = path.dirname(resolvedPath);
     const existingPath = this.tryRealpath(resolvedPath);
     const parentRealPath = this.tryRealpath(parentPath);
@@ -642,11 +649,18 @@ export class SSHConnectionManager {
     const isAllowed = allowedRoots.some((allowedRoot) =>
       isPathWithinRoot(pathToCheck, allowedRoot),
     );
+    // 下载通过同目录临时文件和 rename 写入，还需校验目录项本身的位置。
+    const writePath = purpose === "write" && parentRealPath
+      ? path.join(parentRealPath, path.basename(resolvedPath))
+      : undefined;
+    const canReplace = !writePath || allowedRoots.some((root) =>
+      isPathWithinRoot(writePath, root),
+    );
 
-    if (!isAllowed) {
+    if (!isAllowed || !canReplace) {
       throw new ToolError(
         "LOCAL_PATH_NOT_ALLOWED",
-        `Path traversal detected. Local path resolved to: ${pathToCheck}. ${describeAllowedRoots(
+        `Path traversal detected. Local path resolved to: ${canReplace ? pathToCheck : writePath}. ${describeAllowedRoots(
           "local",
           allowedRoots,
         )}`,
@@ -658,7 +672,9 @@ export class SSHConnectionManager {
 
   private getAllowedLocalRoots(name?: string): string[] {
     const config = this.getConfig(name);
-    return [process.cwd(), ...(config.allowedLocalPaths || [])]
+    // 仅在完全未配置时使用工作目录。显式空列表拒绝全部本地传输。
+    const roots = config.allowedLocalPaths === undefined ? [process.cwd()] : config.allowedLocalPaths;
+    return roots
       .filter((allowedPath) => allowedPath.trim().length > 0)
       .map((allowedPath) => {
         const resolvedRoot = path.resolve(allowedPath);
