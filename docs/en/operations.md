@@ -30,7 +30,12 @@ Example response:
 
 ## Command filters
 
-Use `--whitelist` and `--blacklist` to limit which commands the server is allowed to run. Patterns are comma-separated regular expressions. **Strongly recommended** for any production use. Whitelist patterns must match the entire command. When a whitelist is enabled, commands containing `;`, `&`, `|`, backticks, `$()`, `>`, `<`, or line breaks are rejected before matching, so shell chaining, pipelines, redirection, and command substitution cannot bypass validation.
+Use `--whitelist` and `--blacklist` to restrict commands per connection. Separate regular expressions with commas. With a whitelist enabled, both foreground commands and background jobs must meet these rules before a whitelist pattern can match the entire original command.
+
+- Command names can contain Unicode letters, combining marks, numbers and `_./+@:-`. Arguments may also contain `=` and commas after the first character.
+- Separate words with one or more ASCII spaces. Leading or trailing spaces, quotes, backslashes, wildcards and shell expansions are rejected. For example, `ls /srv/app` proceeds to pattern matching, while `ls "$HOME"` and `ls *.log` are rejected immediately.
+
+Restrict options and paths explicitly. The whitelist cannot limit what an authorized program does. Avoid unrestricted interpreters and options that launch other commands. For complex syntax, allow only a reviewed script at a fixed path.
 
 Whitelist example (only allow read-only inspection commands):
 

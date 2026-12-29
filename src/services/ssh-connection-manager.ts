@@ -126,6 +126,12 @@ const SFTP_FAST_TRANSFER_OPTIONS = {
 // as /proc/cpuinfo.
 const SFTP_FAST_TRANSFER_MIN_BYTES = 256 * 1024;
 
+// 远端仍由 Shell 解析。仅允许简单命令及空格分隔的字面参数，
+// 不对原文做解码或重写，确保权限正则检查的内容与提交的命令一致。
+// 等号只能出现在参数内部，避免将前置环境变量赋值当作命令名。
+const SIMPLE_WHITELIST_COMMAND =
+  /^[\p{L}\p{M}\p{N}_./+@:-]+(?: +[\p{L}\p{M}\p{N}_./+@:-][\p{L}\p{M}\p{N}_./+@:=,-]*)*$/u;
+
 function applyCommandTemplate(template: string, command: string): string {
   const quotedCommand = shellQuote(command);
   return template
@@ -563,7 +569,9 @@ export class SSHConnectionManager {
     name?: string,
     options: { timeout?: number } = {},
   ): Promise<string> {
-    return this.runCommandInternal(cmdString, directory, name, options);
+    return this.runCommandInternal(cmdString, directory, name, {
+      timeout: options.timeout,
+    });
   }
 
   private async checkedSftpPath(
@@ -2045,17 +2053,11 @@ export class SSHConnectionManager {
     const key = name || this.defaultName;
     const whitelistRegexes = this.commandWhitelistRegexes.get(key) || [];
     if (whitelistRegexes.length > 0) {
-      // A whitelisted command is still executed by a remote shell. Do not let
-      // an allowed prefix authorize an appended command, pipeline, redirect,
-      // command substitution, background job, or newline-separated command.
-      // This is intentionally conservative: callers that need shell syntax
-      // should wrap it in a separately reviewed script and whitelist that
-      // script invocation instead.
-      if (/[;&|`<>\r\n]|\$\(/.test(command)) {
+      if (!SIMPLE_WHITELIST_COMMAND.test(command)) {
         return {
           isAllowed: false,
           reason:
-            "Command contains shell control syntax forbidden by the whitelist",
+            "Whitelist requires a simple command with literal arguments; shell control syntax or unsupported characters are forbidden",
         };
       }
 

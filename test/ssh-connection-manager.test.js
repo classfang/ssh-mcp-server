@@ -868,6 +868,59 @@ describe('SSH Connection Manager', () => {
       }
     });
 
+    it('宽松的白名单也只接受简单命令和字面参数', () => {
+      manager.setConfig({
+        dev: createPasswordConfig({
+          name: 'dev',
+          commandWhitelist: ['^.*$'],
+          commandBlacklist: ['^ls /private'],
+        }),
+      });
+
+      for (const command of [
+        'ls -la /srv/日志', 'tail -n 20 /var/log/app.log',
+        '/usr/bin/ls  --color=never ./app-1.2', 'df -h /',
+      ]) {
+        assert.strictEqual(manager.validateCommand(command, 'dev').isAllowed, true, command);
+      }
+      for (const command of [
+        'ls ${name}', 'tail -n 5 ${path:1}', 'ls $HOME', 'ls $((1+1))',
+        'ls a\\b', 'ls {a,b}', 'ls *', 'ls ~', 'ls "a"', "ls 'a'",
+        'ls (test)', 'ls a\tb', 'ls a\0b', 'ls a\x1bb', 'ls a\u2028b',
+        'A=1 ls', '', '   ',
+      ]) {
+        const result = manager.validateCommand(command, 'dev');
+        assert.strictEqual(result.isAllowed, false, command);
+        assert.match(result.reason, /shell control syntax/);
+      }
+      assert.match(manager.validateCommand('ls /private', 'dev').reason, /blacklist/);
+    });
+
+    for (const transportMode of ['exec', 'shell']) {
+      it(`${transportMode} 模式在建立连接前拒绝前台和后台命令中的展开语法`, async (t) => {
+        manager.setConfig({
+          dev: createPasswordConfig({
+            name: 'dev', transportMode, commandWhitelist: ['^ls .*$'],
+          }),
+        });
+        const connect = t.mock.method(manager, 'ensureConnected', async () => {
+          throw new Error('不应连接远端');
+        });
+        for (const method of ['executeCommand', 'jobStart']) {
+          await assert.rejects(
+            manager[method]('ls ${HOME}', undefined, 'dev'),
+            { code: 'COMMAND_VALIDATION_FAILED' },
+          );
+        }
+        // 外部调用者不能通过运行时附带的内部选项跳过校验。
+        await assert.rejects(
+          manager.executeCommand('pwd', undefined, 'dev', { prevalidatedInternalCommand: true }),
+          { code: 'COMMAND_VALIDATION_FAILED' },
+        );
+        assert.strictEqual(connect.mock.callCount(), 0);
+      });
+    }
+
     it('未配置白名单时应保留现有黑名单匹配行为', () => {
       manager.setConfig({
         dev: createPasswordConfig({
