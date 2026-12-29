@@ -243,6 +243,28 @@ function isAuthMethodAllowedByServer(
   return methodsLeft.includes(method);
 }
 
+// Only errors delivered before ssh2 hands us a channel can enter recovery.
+class ChannelOpenError extends ToolError {
+  constructor(
+    code: "COMMAND_EXECUTION_ERROR" | "SFTP_ERROR",
+    message: string,
+    readonly safeToRetry: boolean,
+  ) {
+    super(code, message, true);
+  }
+}
+
+// ssh2 supplies a numeric reason for CHANNEL_OPEN_FAILURE. PTY setup
+// precedes exec. "Unable to exec" can also mean the reply was lost.
+function execWasNotSent(error: Error): boolean {
+  return (
+    ("reason" in error && typeof error.reason === "number") ||
+    error.message === "Unable to request a pseudo-terminal"
+  );
+}
+
+type ChannelState = { failed: boolean; busy: number };
+
 /**
  * SSH Connection Manager class
  */
@@ -250,6 +272,8 @@ export class SSHConnectionManager {
   private static instance: SSHConnectionManager;
   private clients: Map<string, Client> = new Map();
   private configs: SshConnectionConfigMap = {};
+  private readonly channelStates = new WeakMap<Client, ChannelState>();
+  private readonly sftpOwners = new WeakMap<SFTPWrapper, ChannelState>();
   private connected: Map<string, boolean> = new Map();
   private statusCache: Map<string, ServerStatus> = new Map();
   private pendingConnections: Map<string, Promise<void>> = new Map();
@@ -759,15 +783,7 @@ export class SSHConnectionManager {
     remotePath: string,
     name?: string,
   ): Promise<string> {
-    const config = this.getConfig(name);
-    const key = name || this.defaultName;
-    if (this.getTransportMode(config) === "shell") {
-      throw new ToolError(
-        "UNSUPPORTED_IN_SHELL_MODE",
-        "Current bastion shell mode does not support SFTP upload/download.",
-        false,
-      );
-    }
+    this.assertSftpAllowed(this.getConfig(name));
 
     const validatedLocalPath = this.validateLocalPath(localPath, name, "read");
     let validatedRemotePath = this.validateRemotePath(remotePath, name);
@@ -779,14 +795,7 @@ export class SSHConnectionManager {
       return this.uploadDirectory(validatedLocalPath, validatedRemotePath, name);
     }
 
-    const client = await this.ensureConnected(name);
-    const sftpTimeoutMs = this.getSftpTimeoutMs(config);
-    const sftp = await this.withTimeout(
-      this.openSftp(client),
-      sftpTimeoutMs,
-      () => this.invalidateConnection(key),
-      `SFTP open timed out after ${sftpTimeoutMs}ms`,
-    );
+    const { sftp, key, timeoutMs: sftpTimeoutMs } = await this.openSftpFor(name);
 
     try {
       validatedRemotePath = await this.checkedSftpPath(sftp, validatedRemotePath, name, true);
@@ -857,26 +866,11 @@ export class SSHConnectionManager {
     localPath: string,
     name?: string,
   ): Promise<string> {
-    const config = this.getConfig(name);
-    const key = name || this.defaultName;
-    if (this.getTransportMode(config) === "shell") {
-      throw new ToolError(
-        "UNSUPPORTED_IN_SHELL_MODE",
-        "Current bastion shell mode does not support SFTP upload/download.",
-        false,
-      );
-    }
+    this.assertSftpAllowed(this.getConfig(name));
 
     const validatedLocalPath = this.validateLocalPath(localPath, name, "write");
     let validatedRemotePath = this.validateRemotePath(remotePath, name);
-    const client = await this.ensureConnected(name);
-    const sftpTimeoutMs = this.getSftpTimeoutMs(config);
-    const sftp = await this.withTimeout(
-      this.openSftp(client),
-      sftpTimeoutMs,
-      () => this.invalidateConnection(key),
-      `SFTP open timed out after ${sftpTimeoutMs}ms`,
-    );
+    const { sftp, key, timeoutMs: sftpTimeoutMs } = await this.openSftpFor(name);
     const tempLocalPath = `${validatedLocalPath}.tmp-${process.pid}-${Date.now()}-${Math.random()
       .toString(16)
       .slice(2)}`;
@@ -985,11 +979,13 @@ export class SSHConnectionManager {
     const key = name || this.defaultName;
     const client = await this.ensureConnected(name);
     const timeoutMs = this.getSftpTimeoutMs(config);
-    const sftp = await this.withTimeout(
-      this.openSftp(client),
-      timeoutMs,
-      () => this.invalidateConnection(key),
-      `SFTP open timed out after ${timeoutMs}ms`,
+    const sftp = await this.withChannelRecovery(key, client, (current) =>
+      this.withTimeout(
+        this.openSftp(current),
+        timeoutMs,
+        () => this.invalidateConnection(key, current),
+        `SFTP open timed out after ${timeoutMs}ms`,
+      ),
     );
     return { sftp, key, timeoutMs };
   }
@@ -1307,7 +1303,7 @@ export class SSHConnectionManager {
       client.sftp((err: Error | undefined, sftp: SFTPWrapper) => {
         if (err) {
           reject(
-            new ToolError(
+            new ChannelOpenError(
               "SFTP_ERROR",
               `SFTP connection failed: ${err.message}`,
               true,
@@ -1316,6 +1312,11 @@ export class SSHConnectionManager {
           return;
         }
 
+        const state = this.channelState(client);
+        state.failed = false;
+        // Keep the connection busy through the transfer, not just the open.
+        state.busy++;
+        this.sftpOwners.set(sftp, state);
         resolve(sftp);
       });
     });
@@ -1454,6 +1455,11 @@ export class SSHConnectionManager {
   }
 
   private closeSftp(sftp: SFTPWrapper): void {
+    const state = this.sftpOwners.get(sftp);
+    if (state) {
+      state.busy--;
+      this.sftpOwners.delete(sftp);
+    }
     try {
       sftp.end();
     } catch {
@@ -2260,15 +2266,48 @@ export class SSHConnectionManager {
       return this.runShellCommand(cmdString, directory, name, timeout);
     }
 
-    return this.runExecCommand(
-      client,
-      config,
-      cmdString,
-      directory,
-      timeout,
-      key,
-      sudo,
+    return this.withChannelRecovery(key, client, (current) =>
+      this.runExecCommand(current, config, cmdString, directory, timeout, key, sudo),
     );
+  }
+
+  private channelState(client: Client): ChannelState {
+    let state = this.channelStates.get(client);
+    if (!state) {
+      state = { failed: false, busy: 0 };
+      this.channelStates.set(client, state);
+    }
+    return state;
+  }
+
+  private async withChannelRecovery<T>(
+    key: string,
+    client: Client,
+    run: (client: Client) => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt++) {
+      const state = this.channelState(client);
+      state.busy++;
+      try {
+        return await run(client);
+      } catch (error) {
+        if (!(error instanceof ChannelOpenError) || this.clients.get(key) !== client) {
+          throw error;
+        }
+
+        // A single refusal may be a transient session limit. Keep other
+        // commands and transfers on this connection alive.
+        const repeated = state.failed;
+        state.failed = true;
+        if (!repeated || state.busy > 1) throw error;
+
+        this.invalidateConnection(key, client);
+        if (attempt > 0 || !error.safeToRetry) throw error;
+        client = await this.ensureConnected(key);
+      } finally {
+        state.busy--;
+      }
+    }
   }
 
   private runExecCommand(
@@ -2326,15 +2365,16 @@ export class SSHConnectionManager {
             cleanup();
             settled = true;
             reject(
-              new ToolError(
+              new ChannelOpenError(
                 "COMMAND_EXECUTION_ERROR",
                 `Command execution error: ${err.message}`,
-                true,
+                execWasNotSent(err),
               ),
             );
             return;
           }
 
+          this.channelState(client).failed = false;
           let data = "";
           let errorData = "";
           let passwordSent = false;
@@ -2512,10 +2552,12 @@ export class SSHConnectionManager {
         },
       );
 
+      // ssh2 can call back synchronously, before the open timer is armed.
+      if (settled || commandTimeoutId) return;
       openTimeoutId = setTimeout(() => {
         if (!settled) {
           settled = true;
-          this.invalidateConnection(key);
+          this.invalidateConnection(key, client);
           reject(
             new ToolError(
               "COMMAND_TIMEOUT",
@@ -3137,8 +3179,9 @@ export class SSHConnectionManager {
     // pendingConnections 由 connect 的外层流程管理，单把密钥失败不结束整个重试。
   }
 
-  private invalidateConnection(key: string): void {
+  private invalidateConnection(key: string, expected?: Client): void {
     const client = this.clients.get(key);
+    if (expected && client !== expected) return;
     this.clearConnectionState(key);
     if (client) {
       try {

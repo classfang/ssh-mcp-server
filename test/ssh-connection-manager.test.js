@@ -1689,6 +1689,172 @@ describe('SSH Connection Manager', () => {
     });
   });
 
+  describe('通道打开失败后的恢复', () => {
+    function setup(...handlers) {
+      const clients = handlers.map(handler => new FakeClient({
+        onConnect: (_, client) => setImmediate(() => client.emit('ready')),
+        ...handler,
+      }));
+      let index = 0;
+      manager.createClient = () => clients[index++];
+      manager.scheduleStatusCollection = () => {};
+      manager.setConfig({ exec: createPasswordConfig({ name: 'exec' }) });
+      return clients;
+    }
+
+    function success({ callback }) {
+      const stream = new FakeExecStream();
+      callback(undefined, stream);
+      stream.emit('data', Buffer.from('ok'));
+      stream.emit('close', 0);
+    }
+
+    const rejectExec = ({ callback }) => callback(new Error('Unable to exec'));
+    const rejectPty = ({ callback }) => callback(new Error('Unable to request a pseudo-terminal'));
+    const rejectSftp = callback => callback(new Error('Unable to start subsystem: sftp'));
+
+    it('连续拒绝 exec 和 PTY 时，在新连接上重试一次', async () => {
+      const [old, fresh] = setup({ onExec: rejectExec }, { onExec: success });
+      await assert.rejects(manager.executeCommand('pwd'), { code: 'COMMAND_EXECUTION_ERROR' });
+      assert.strictEqual(old.endCalls, 0);
+      old.handlers.onExec = rejectPty;
+      assert.strictEqual(await manager.executeCommand('whoami'), 'ok');
+      assert.strictEqual(old.endCalls, 1);
+      assert.deepStrictEqual(fresh.execCalls.map(c => c.command), ['whoami']);
+    });
+
+    it('连续拒绝 SFTP 时只重试打开子系统，追加写入一次', async () => {
+      const sftp = new FakeSftp();
+      const writes = [];
+      sftp.createWriteStream = () => new Writable({
+        write(chunk, _, done) { writes.push(chunk.toString()); done(); },
+      });
+      const [old] = setup({ onSftp: rejectSftp }, { onSftp: cb => cb(undefined, sftp) });
+
+      await assert.rejects(manager.readFile('/log'), { code: 'SFTP_ERROR' });
+      await manager.writeFile('/log', 'entry', { append: true });
+      assert.strictEqual(old.endCalls, 1);
+      assert.deepStrictEqual(writes, ['entry']);
+    });
+
+    it('跨通道计数，新连接再次拒绝时保留错误并停止重试', async () => {
+      const [old, fresh] = setup({ onSftp: rejectSftp, onExec: rejectPty }, { onExec: rejectExec });
+      await assert.rejects(manager.readFile('/log'), { code: 'SFTP_ERROR' });
+      await assert.rejects(manager.executeCommand('pwd'), { code: 'COMMAND_EXECUTION_ERROR' });
+      assert.strictEqual(old.endCalls, 1);
+      assert.strictEqual(fresh.execCalls.length, 1);
+    });
+
+    it('执行结果未知时仅失效连接，不重放命令', async () => {
+      const [old, fresh] = setup({ onExec: rejectExec }, { onExec: success });
+      for (let i = 0; i < 2; i++) {
+        await assert.rejects(manager.executeCommand('deploy'), /Unable to exec/);
+      }
+      assert.strictEqual(old.endCalls, 1);
+      assert.strictEqual(await manager.executeCommand('pwd'), 'ok');
+      assert.deepStrictEqual(fresh.execCalls.map(c => c.command), ['pwd']);
+    });
+
+    it('并发命令执行期间连续拒绝其他通道，保留原连接直到空闲', async () => {
+      const stream = new FakeExecStream();
+      const [old, fresh] = setup({
+        onExec: ({ callback }) => callback(undefined, stream),
+        onSftp: rejectSftp,
+      }, { onExec: success });
+
+      await manager.connect();
+      const command = manager.executeCommand('build');
+      await new Promise(resolve => setImmediate(resolve));
+      for (let i = 0; i < 2; i++) {
+        await assert.rejects(manager.readFile('/log'), { code: 'SFTP_ERROR' });
+      }
+      assert.strictEqual(old.endCalls, 0);
+      stream.emit('data', Buffer.from('finished'));
+      stream.emit('close', 0);
+      assert.strictEqual(await command, 'finished');
+      old.handlers.onExec = ({ callback }) => {
+        callback(Object.assign(new Error('session refused'), { reason: 4 }));
+      };
+      assert.strictEqual(await manager.executeCommand('pwd'), 'ok');
+      assert.strictEqual(fresh.execCalls.length, 1);
+    });
+
+    it('SFTP 传输期间的通道拒绝不会中断写入', async () => {
+      const sftp = new FakeSftp();
+      let finishWrite;
+      const writing = new Promise(resolve => {
+        sftp.createWriteStream = () => new Writable({
+          write(chunk, _, done) { finishWrite = done; resolve(); },
+        });
+      });
+      const [old, fresh] = setup({
+        onSftp: callback => callback(undefined, sftp),
+        onExec: rejectPty,
+      }, { onExec: success });
+      const upload = manager.writeFile('/log', 'entry');
+      await writing;
+      for (let i = 0; i < 2; i++) {
+        await assert.rejects(manager.executeCommand('pwd'), /pseudo-terminal/);
+      }
+      assert.strictEqual(old.endCalls, 0);
+      finishWrite();
+      await upload;
+      assert.strictEqual(await manager.executeCommand('pwd'), 'ok');
+      assert.strictEqual(fresh.execCalls.length, 1);
+    });
+
+    it('每台主机独立计数和重连', async () => {
+      const [a, b, replacement] = setup(
+        { onExec: rejectPty }, { onExec: rejectPty }, { onExec: success },
+      );
+      manager.setConfig({
+        a: createPasswordConfig({ name: 'a' }),
+        b: createPasswordConfig({ name: 'b' }),
+      });
+      for (const name of ['a', 'b']) {
+        await assert.rejects(manager.executeCommand('pwd', undefined, name), /pseudo-terminal/);
+      }
+      assert.strictEqual(await manager.executeCommand('pwd', undefined, 'a'), 'ok');
+      assert.strictEqual(a.endCalls, 1);
+      assert.strictEqual(manager.getClient('a'), replacement);
+      assert.strictEqual(manager.getClient('b'), b);
+      assert.strictEqual(b.endCalls, 0);
+    });
+
+    it('旧连接的迟到拒绝不会断开替换后的连接', async () => {
+      let rejectLate;
+      const [old, fresh] = setup({
+        onExec: ({ callback }) => { rejectLate = callback; },
+        onSftp: rejectSftp,
+      }, { onExec: success });
+      await assert.rejects(manager.readFile('/log'), { code: 'SFTP_ERROR' });
+      const pending = manager.executeCommand('pwd');
+      await new Promise(resolve => setImmediate(resolve));
+      old.emit('close');
+      assert.strictEqual(await manager.executeCommand('pwd'), 'ok');
+      rejectLate(new Error('Unable to request a pseudo-terminal'));
+      await assert.rejects(pending, { code: 'COMMAND_EXECUTION_ERROR' });
+      assert.strictEqual(manager.getClient(), fresh);
+      assert.strictEqual(fresh.endCalls, 0);
+      assert.strictEqual(fresh.execCalls.length, 1);
+    });
+
+    it('打开成功会清零，非零退出码不触发重连', async () => {
+      const [client] = setup({ onExec: rejectExec });
+      await assert.rejects(manager.executeCommand('pwd'), /Unable to exec/);
+      client.handlers.onExec = ({ callback }) => {
+        const stream = new FakeExecStream();
+        callback(undefined, stream);
+        stream.emit('close', 1);
+      };
+      await assert.rejects(manager.executeCommand('false'), { commandRan: true });
+      client.handlers.onExec = rejectExec;
+      await assert.rejects(manager.executeCommand('pwd'), /Unable to exec/);
+      assert.strictEqual(client.endCalls, 0);
+      assert.strictEqual(client.execCalls.length, 3);
+    });
+  });
+
   describe('Exec transport regression', () => {
     it('exec 模式原有行为不变', async () => {
       const stream = new FakeExecStream();

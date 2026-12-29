@@ -145,6 +145,8 @@ The `execute-command` tool supports timeout options to prevent commands from han
 - A `timeout` passed with the call always takes precedence over both settings
 - Connections use SSH keepalives by default (`keepaliveIntervalMs`: 10000, `keepaliveCountMax`: 3) and respect `connectionTimeoutMs` for connection setup
 - SFTP open and transfer operations respect `sftpTimeoutMs` (default 300000ms)
+- In `exec` mode, two consecutive failures to open an exec or SFTP channel cause the server to retire the idle SSH connection. A successful open resets the count. If another operation is using the connection, the server checks again on the next open failure.
+- The server retries once on a fresh connection only when the command was never sent (for example, a PTY request was refused) or the SFTP transfer has yet to start. If you see `Unable to exec`, check the remote state before resubmitting the command.
 - Error responses include stable `code`, `message`, and `retriable` fields for easier agent-side handling
 - A command that ran but exited non-zero (e.g. `grep` with no match, `diff` with differences) is returned as its output followed by `[exit code] N`, not as a tool error and not wrapped in JSON. Real failures (timeout, connection, validation) still return `code`/`message`/`retriable` as described above
 
