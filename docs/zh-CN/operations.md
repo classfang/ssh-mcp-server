@@ -145,6 +145,8 @@ ssh jumphost <quotedCommand>
 - 调用参数里的 `timeout` 始终优先于上面两个配置项
 - 连接默认启用 SSH keepalive（`keepaliveIntervalMs`: 10000，`keepaliveCountMax`: 3），并使用 `connectionTimeoutMs` 限制连接建立时间
 - SFTP 打开和传输操作使用 `sftpTimeoutMs` 控制超时（默认 300000ms）
+- `exec` 模式下，同一 SSH 连接连续两次打开命令或 SFTP 通道失败时，若连接空闲，服务会丢弃这条连接。成功打开通道会清零计数。若有其他任务在用，服务会保留连接，待下次打开失败时再检查。
+- 仅在确认命令尚未发送（如 PTY 申请被拒）或 SFTP 尚未开始传输时，服务会在新连接上重试一次。收到 `Unable to exec` 时，命令执行状态未知，请先检查远端执行结果。
 - 错误响应现在包含稳定的 `code`、`message`、`retriable` 字段，便于上层 Agent 处理
 - 命令以非零退出码结束时（如 `grep` 无匹配），`execute-command` 在原始输出末尾附上 `[exit code] N`。超时、连接或校验失败会返回上述错误字段。
 
